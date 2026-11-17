@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!--
+  index.html —— 浏览器最先加载的页面。
+  它只有一个空的 <div id="app">，真正的内容由 src/main.js 创建 Vue 应用后挂到这个 div 里。
+  lang="en"：界面文字是英文。
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <!-- 网站图标：public/favicon.svg（蓝色方块里的飞机，和 Logo 一样）；不支持 SVG 图标的老浏览器用 favicon.ico -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="alternate icon" href="/favicon.ico">
+    <!-- 让手机浏览器按设备宽度显示，不要缩小成电脑页面 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- 网页简介：搜索引擎和分享链接时显示的那段话 -->
+    <meta name="description" content="TravelGo: book flights, hotels and tour packages in one trip.">
+    <!-- 手机浏览器地址栏的颜色，用品牌主色 -->
+    <meta name="theme-color" content="#0a6cff">
+    <!-- 浏览器标签页上的默认标题；进入每个页面后，路由会把它改成「页面名 · TravelGo」 -->
+    <title>TravelGo</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

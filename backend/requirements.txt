@@ -1,0 +1,11 @@
+fastapi>=0.115
+uvicorn[standard]
+sqlalchemy[asyncio]>=2.0,<2.1
+aiomysql
+cryptography
+pydantic-settings
+email-validator
+pyjwt
+bcrypt
+python-multipart
+httpx
