@@ -1,16 +1,3 @@
-<!--
-  Home.vue —— 首页（地址 /）
-  从上到下：
-    1. 大图区（hero）：满屏宽的目的地大图 + 暗色渐变，标题压在图上；右边是半透明的「Trending now」小卡片（推荐套餐前 3）；
-    2. 搜索卡：浮在大图下边缘（一半压在图上），三个标签页 Flights / Hotels / Packages，各一个「格子」搜索框；
-    3. 热门目的地：8 个城市拼成大小不一的格子（便当格），按有效订单数排（报告 Q14），点击去这个城市的套餐；
-    4. 两个榜单（学携程首页的榜单）：
-         Top packages —— 售出人数最多的 5 个套餐，前三名带金银铜序号（视图 v_package_stats）；
-         Flight deals from Jakarta —— 从雅加达飞每个目的地最便宜的一班（报告 Q21，窗口函数 ROW_NUMBER）；
-    5. 推荐套餐：上面一排筛选标签（全部、按天数、按预算），点了就地切换，每行 3 个、最多 6 个；
-    6. Why TravelGo：四条卖点，每条都对应一条数据库规则（见 utils/brand.js）。
-  数据都是页面打开后同时请求的；还没回来时显示骨架屏（灰色占位块），不显示转圈。
--->
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -34,16 +21,13 @@ import { plural, shortDate } from '@/utils/format'
 
 const router = useRouter()
 
-// ---------- 搜索卡的三个标签页 ----------
 const TABS = [
   { name: 'flights', label: 'Flights', icon: PlaneIcon },
   { name: 'hotels', label: 'Hotels', icon: OfficeBuilding },
   { name: 'packages', label: 'Packages', icon: Suitcase },
 ]
-const tab = ref('flights')   // 当前选中的标签页
+const tab = ref('flights')
 
-// 套餐的天数分组和预算分组：搜索卡的「Packages」标签页和下面推荐套餐的筛选标签都用。
-// params 是发给后端 /api/packages 的筛选参数（后端本来就支持 min_days、max_days、max_price）
 const TRIP_LENGTHS = [
   { value: 'any', label: 'Any length', params: {} },
   { value: 'short', label: 'Up to 3 days', params: { max_days: 3 } },
@@ -57,73 +41,61 @@ const BUDGETS = [
   { value: '15', label: 'Under Rp 15 million', params: { max_price: 15000000 } },
 ]
 
-// ---------- 页面数据 ----------
-const destinations = ref([])  // 全部目的地：套餐搜索的下拉框、找出雅加达的编号
-const popular = ref([])       // 热门目的地（Q14）
-const featured = ref([])      // 推荐套餐（评分最高的 6 个）
-const ranking = ref([])       // 售出人数最多的 5 个套餐
-const deals = ref([])         // 雅加达出发的特价机票（Q21）
+const destinations = ref([])
+const popular = ref([])
+const featured = ref([])
+const ranking = ref([])
+const deals = ref([])
 const loading = ref(true)
 
-// 大图右边的「Trending now」：推荐套餐的前 3 个
 const trending = computed(() => featured.value.slice(0, 3))
 
-// 推荐套餐上面的筛选标签：「All trips」用推荐套餐；其余标签按天数或预算向后端要评分最高的 6 个
-// （点击后的处理在下面的 pickFilter）
 const FILTERS = [
   { key: 'all', label: 'All trips', params: null },
   ...TRIP_LENGTHS.slice(1).map((x) => ({ key: x.value, label: x.label, params: x.params })),
   { key: 'budget', label: 'Under Rp 6 million', params: { max_price: 6000000 } },
 ]
 const filterKey = ref('all')
-const filtered = ref([])          // 当前标签下显示的套餐
+const filtered = ref([])
 const filterLoading = ref(false)
-const filterCache = new Map()     // 每个标签的结果只请求一次，再点直接用；Map 是「键 → 值」的字典
+const filterCache = new Map()
 
-// 雅加达的目的地编号（机场代码 CGK），特价机票从这里出发；万一没有就用第一个目的地
 const jakarta = computed(
   () => destinations.value.find((d) => d.airport_code === 'CGK') || destinations.value[0] || null,
 )
 
 onMounted(async () => {
   try {
-    // Promise.all：四个请求同时发出去，等四个都回来，比一个一个发快。
-    // 某一个失败时，http.js 已经弹出提示，对应的区块显示「暂无数据」
     const [dest, pop, feat, top] = await Promise.all([
       getDestinations(),
       getPopularDestinations(8),
       getFeaturedPackages(6),
-      getPackages({ sort: 'sales', size: 5 }), // sort=sales：按售出人数从多到少（视图 v_package_stats）
+      getPackages({ sort: 'sales', size: 5 }),
     ])
     destinations.value = dest
     popular.value = pop
     featured.value = feat
     ranking.value = top.items
-    filtered.value = feat // 推荐套餐默认显示「All trips」，就是这 6 个
-    // 特价机票要先知道雅加达的编号，所以等上面的目的地回来再请求；失败了就不显示这个榜单
+    filtered.value = feat
     if (jakarta.value) deals.value = await getFlightDeals(jakarta.value.destination_id, 5).catch(() => [])
   } catch {
-    // 出错时各区块显示空状态
   } finally {
     loading.value = false
   }
 })
 
-// 点一条特价机票：直接去机票搜索结果页，搜那一天、1 个人
 const dealLink = (d) => ({
   path: '/flights',
   query: {
     origin_id: jakarta.value.destination_id,
     dest_id: d.destination_id,
-    date: d.depart_time.slice(0, 10), // '2026-12-18T06:00:00' 的前 10 个字符就是日期
+    date: d.depart_time.slice(0, 10),
     passengers: 1,
   },
 })
 
-// ---------- 搜索卡的「Packages」标签页 ----------
 const pkgForm = reactive({ destination_id: null, length: 'any', budget: 'any' })
 
-// 跳到套餐列表页，把选中的条件放进地址参数（套餐列表页会读这些参数并自动筛好）
 function searchPackages() {
   const length = TRIP_LENGTHS.find((x) => x.value === pkgForm.length)
   const budget = BUDGETS.find((x) => x.value === pkgForm.budget)
@@ -137,7 +109,6 @@ function searchPackages() {
   })
 }
 
-// ---------- 推荐套餐上面的筛选标签 ----------
 async function pickFilter(f) {
   filterKey.value = f.key
   if (!f.params) {
@@ -152,7 +123,6 @@ async function pickFilter(f) {
   try {
     const data = await getPackages({ ...f.params, sort: 'rating', size: 6 })
     filterCache.set(f.key, data.items)
-    // 请求回来之前用户可能已经点了别的标签，只有还停在这个标签时才更新，免得显示错
     if (filterKey.value === f.key) filtered.value = data.items
   } catch {
     filtered.value = []
@@ -163,8 +133,6 @@ async function pickFilter(f) {
 </script>
 
 <template>
-  <!-- ========== 1. 大图区 ========== -->
-  <!-- 背景图用内联 style 设置；上面再盖一层渐变（.hero-shade），让白字在任何图片上都看得清 -->
   <section class="hero" :style="{ backgroundImage: `url(${HERO_IMAGE})` }">
     <div class="hero-shade" />
     <div class="hero-inner">
@@ -176,7 +144,6 @@ async function pickFilter(f) {
         <p>Plan your whole trip in one place and pay once. Seats and rooms are checked live.</p>
       </div>
 
-      <!-- Trending now：半透明的毛玻璃卡片，学携程首页右边大图上叠的小卡片；窄屏时隐藏 -->
       <aside v-if="trending.length" class="trending">
         <div class="trending-title"><el-icon><TrendCharts /></el-icon>Trending now</div>
         <RouterLink v-for="p in trending" :key="p.package_id" :to="`/packages/${p.package_id}`" class="trend-card">
@@ -191,7 +158,6 @@ async function pickFilter(f) {
     </div>
   </section>
 
-  <!-- ========== 2. 搜索卡（往上提，压在大图的下边缘） ========== -->
   <div class="search-wrap">
     <div class="search-card">
       <div class="search-tabs" role="tablist">
@@ -206,7 +172,6 @@ async function pickFilter(f) {
           <el-icon><component :is="t.icon" /></el-icon>{{ t.label }}
         </button>
       </div>
-      <!-- v-show 只是隐藏，不销毁：切换标签页时已经填好的内容还在 -->
       <FlightSearchForm v-show="tab === 'flights'" />
       <HotelSearchForm v-show="tab === 'hotels'" />
       <form v-show="tab === 'packages'" class="tg-search tg-search--packages" @submit.prevent="searchPackages">
@@ -237,7 +202,6 @@ async function pickFilter(f) {
   </div>
 
   <div class="page home">
-    <!-- ========== 3. 热门目的地 ========== -->
     <section class="block">
       <div class="section-head">
         <div>
@@ -247,11 +211,9 @@ async function pickFilter(f) {
         <RouterLink to="/packages" class="more-link">All packages <el-icon><ArrowRight /></el-icon></RouterLink>
       </div>
 
-      <!-- 加载中：8 个灰色占位块，形状和真正的格子一样 -->
       <div v-if="loading" class="bento is-bento">
         <div v-for="i in 8" :key="i" class="tile skeleton" />
       </div>
-      <!-- 正好 8 个时用「便当格」（第 1 个占 2×2，第 6 个占两列，刚好铺满）；数量不对时退回普通网格 -->
       <div v-else-if="popular.length" class="bento" :class="{ 'is-bento': popular.length === 8 }">
         <RouterLink
           v-for="d in popular"
@@ -271,7 +233,6 @@ async function pickFilter(f) {
       <el-empty v-else description="No destinations yet" />
     </section>
 
-    <!-- ========== 4. 两个榜单 ========== -->
     <section class="block lists">
       <div class="list-card surface">
         <div class="list-head">
@@ -287,7 +248,6 @@ async function pickFilter(f) {
         <RouterLink v-for="(p, i) in ranking" v-else :key="p.package_id" :to="`/packages/${p.package_id}`" class="rank-row">
           <div class="rank-thumb">
             <CoverImage :src="p.image_url" :text="p.city" height="64px" />
-            <!-- 序号角标：前三名金、银、铜色（no-1 / no-2 / no-3 类），其余灰色 -->
             <span class="rank-no" :class="`no-${i + 1}`">{{ i + 1 }}</span>
           </div>
           <div class="rank-info">
@@ -328,7 +288,6 @@ async function pickFilter(f) {
       </div>
     </section>
 
-    <!-- ========== 5. 推荐套餐 + 筛选标签 ========== -->
     <section class="block">
       <div class="section-head">
         <div>
@@ -357,7 +316,6 @@ async function pickFilter(f) {
       <el-empty v-else description="No packages match this filter yet" />
     </section>
 
-    <!-- ========== 6. Why TravelGo ========== -->
     <section class="block perks surface">
       <h2>Why book with <span class="accent">TravelGo</span></h2>
       <div class="perk-grid">
@@ -372,8 +330,6 @@ async function pickFilter(f) {
 </template>
 
 <style scoped>
-/* ---------- 1. 大图区 ---------- */
-/* background-size: cover：图片按比例铺满整块区域；center 40%：裁剪时保留偏上的部分 */
 .hero {
   position: relative;
   min-height: 480px;
@@ -381,19 +337,18 @@ async function pickFilter(f) {
   background-position: center 40%;
   color: #fff;
 }
-/* 盖在图片上的渐变：左边深、右边浅，底部再加深一点，白字在任何图片上都看得清 */
 .hero-shade {
   position: absolute;
-  inset: 0; /* inset: 0 等于 top/right/bottom/left 都是 0，铺满父元素 */
+  inset: 0;
   background:
     linear-gradient(90deg, rgba(6, 22, 48, 0.82) 0%, rgba(6, 22, 48, 0.45) 55%, rgba(6, 22, 48, 0.15) 100%),
     linear-gradient(0deg, rgba(6, 22, 48, 0.55) 0%, rgba(6, 22, 48, 0) 45%);
 }
 .hero-inner {
-  position: relative; /* 盖在渐变层上面 */
+  position: relative;
   max-width: var(--tg-page-width);
   margin: 0 auto;
-  padding: 64px 16px 132px; /* 底部多留空间，给往上提的搜索卡 */
+  padding: 64px 16px 132px;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -416,7 +371,6 @@ async function pickFilter(f) {
   opacity: 0.9;
 }
 
-/* Trending now：毛玻璃面板 */
 .trending {
   width: 340px;
   flex-shrink: 0;
@@ -466,13 +420,10 @@ async function pickFilter(f) {
   font-size: 12px;
   opacity: 0.8;
 }
-/* 大图上的价格用白字（PriceTag 默认是橙红），:deep 才能改到子组件里面的元素 */
 .trend-price :deep(.number) {
   color: #fff;
 }
 
-/* ---------- 2. 搜索卡 ---------- */
-/* margin-top 是负数：整块往上提 96 像素，压在大图的下边缘上 */
 .search-wrap {
   position: relative;
   z-index: 2;
@@ -513,7 +464,6 @@ async function pickFilter(f) {
   color: var(--tg-primary);
 }
 
-/* ---------- 区块之间的间距 ---------- */
 .home {
   padding-top: 48px;
 }
@@ -521,16 +471,12 @@ async function pickFilter(f) {
   margin-bottom: 56px;
 }
 
-/* ---------- 3. 热门目的地：便当格 ---------- */
-/* 4 列网格，每行高 190 像素 */
 .bento {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   grid-auto-rows: 190px;
   gap: 16px;
 }
-/* 第 1 个格子横跨 2 列、竖跨 2 行（最热门的城市最大）；
-   第 6 个横跨 2 列。这样 8 个格子正好铺满 4 列 × 3 行，不留空洞 */
 .is-bento .tile:nth-child(1) {
   grid-column: span 2;
   grid-row: span 2;
@@ -545,11 +491,9 @@ async function pickFilter(f) {
   border-radius: var(--tg-radius-lg);
   color: #fff;
 }
-/* 悬停时图片慢慢放大 */
 .tile:hover :deep(.cover img) {
   transform: scale(1.06);
 }
-/* 底部的暗色渐变，让城市名清楚 */
 .tile-shade {
   position: absolute;
   inset: 0;
@@ -572,7 +516,6 @@ async function pickFilter(f) {
   font-weight: 800;
   letter-spacing: -0.01em;
 }
-/* 最大的那个格子，城市名也更大 */
 .is-bento .tile:nth-child(1) .tile-text strong {
   font-size: 34px;
 }
@@ -580,7 +523,6 @@ async function pickFilter(f) {
   opacity: 0.85;
 }
 
-/* ---------- 4. 两个榜单并排 ---------- */
 .lists {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -624,7 +566,6 @@ async function pickFilter(f) {
   border-radius: 12px;
   overflow: hidden;
 }
-/* 序号角标：贴在缩略图左上角 */
 .rank-no {
   position: absolute;
   top: 0;
@@ -642,13 +583,13 @@ async function pickFilter(f) {
   justify-content: center;
 }
 .rank-no.no-1 {
-  background: linear-gradient(135deg, #ffb800, #ff7a00); /* 金 */
+  background: linear-gradient(135deg, #ffb800, #ff7a00);
 }
 .rank-no.no-2 {
-  background: linear-gradient(135deg, #a7b4c6, #6f7f96); /* 银 */
+  background: linear-gradient(135deg, #a7b4c6, #6f7f96);
 }
 .rank-no.no-3 {
-  background: linear-gradient(135deg, #e0a172, #b5683b); /* 铜 */
+  background: linear-gradient(135deg, #e0a172, #b5683b);
 }
 .rank-info {
   flex: 1;
@@ -671,7 +612,6 @@ async function pickFilter(f) {
   height: 64px;
 }
 
-/* ---------- 5. 推荐套餐：每行 3 个 ---------- */
 .grid-3 {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -681,7 +621,6 @@ async function pickFilter(f) {
   height: 360px;
 }
 
-/* ---------- 6. Why TravelGo ---------- */
 .perks {
   padding: 36px 32px;
   text-align: center;
@@ -707,7 +646,6 @@ async function pickFilter(f) {
   line-height: 1.6;
 }
 
-/* ---------- 窄屏 ---------- */
 @media (max-width: 1024px) {
   .trending {
     display: none;
@@ -733,12 +671,11 @@ async function pickFilter(f) {
     font-size: 15px;
   }
   .search-tabs {
-    overflow-x: auto; /* 三个标签放不下时可以左右滑 */
+    overflow-x: auto;
   }
   .search-tabs button {
     flex-shrink: 0;
   }
-  /* 手机上便当格改成 2 列：第 1 个占一整行，第 8 个也占一整行，第 6 个恢复成普通大小 */
   .bento {
     grid-template-columns: repeat(2, 1fr);
     grid-auto-rows: 150px;

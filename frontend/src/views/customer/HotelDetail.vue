@@ -1,13 +1,3 @@
-<!--
-  HotelDetail.vue —— 酒店详情页（地址 /hotels/1?check_in=...&check_out=...&rooms=1&guests=2）
-  上面是大图，酒店名称、星级、地址压在图上；
-  下面两栏：
-    左边：酒店介绍；房型卡片——每种房型显示可住人数、在所选日期还剩几间（报告 Q3）、每晚价格，
-      可以加减房间数，小计 = 晚数 × 每晚价格 × 房间数；剩余为 0 的房型变灰不能订；
-      房间住不下全部客人时提示，不能加入行程；
-    右边：「Your stay」卡片，滚动时一直在：改入住退房日期、客人数；购物车里有东西时显示去结账的按钮。
-  窄屏时 Your stay 卡片排在介绍和房型之间（先改日期，再选房）。
--->
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -24,26 +14,22 @@ const route = useRoute()
 const router = useRouter()
 const cart = useCartStore()
 
-const hotel = ref(null)        // 酒店信息
-const rooms = ref([])          // 房型和剩余间数
+const hotel = ref(null)
+const rooms = ref([])
 const loading = ref(true)
 const roomsLoading = ref(false)
 
-// 日期和客人数：先取地址参数，没有的话默认明天入住、住两晚、2 位客人
 const dates = ref([
   route.query.check_in || addDays(today(), 1),
   route.query.check_out || addDays(today(), 3),
 ])
 const guests = ref(Number(route.query.guests) || 2)
 
-// 每种房型选了几间：{ 房型编号: 间数 }
 const qty = ref({})
 
 const nightCount = computed(() => (dates.value?.length === 2 ? nights(dates.value[0], dates.value[1]) : 0))
-// 日期是否有效：至少 1 晚、最多 30 晚
 const datesValid = computed(() => nightCount.value >= 1 && nightCount.value <= 30)
 
-// 「Back to hotels」链接：回到这个城市的搜索结果，日期和人数也带回去
 const backLink = computed(() => ({
   path: '/hotels',
   query: {
@@ -55,7 +41,6 @@ const backLink = computed(() => ({
   },
 }))
 
-// 加载酒店信息（只需要一次）
 onMounted(async () => {
   try {
     hotel.value = await getHotel(route.params.id)
@@ -64,7 +49,6 @@ onMounted(async () => {
   }
 })
 
-// 加载房型和剩余间数：日期一变就重新加载
 async function loadRooms() {
   if (!datesValid.value) {
     rooms.value = []
@@ -73,7 +57,6 @@ async function loadRooms() {
   roomsLoading.value = true
   try {
     rooms.value = await getHotelRooms(route.params.id, { check_in: dates.value[0], check_out: dates.value[1] })
-    // 每种房型默认选：地址里的房间数（不超过剩余间数），剩余为 0 的就是 0
     const wanted = Number(route.query.rooms) || 1
     qty.value = Object.fromEntries(rooms.value.map((r) => [r.room_type_id, Math.min(wanted, r.rooms_left)]))
   } catch {
@@ -84,16 +67,13 @@ async function loadRooms() {
 }
 watch(dates, loadRooms, { immediate: true })
 
-// 这一行选的房间住不住得下全部客人
 const fits = (room) => room.capacity * (qty.value[room.room_type_id] || 0) >= guests.value
 
-// 这种房型、这几天是不是已经在购物车里（按钮显示 Added）
 const inCart = (room) =>
   cart.hotels.some(
     (x) => x.room_type_id === room.room_type_id && x.check_in === dates.value[0] && x.check_out === dates.value[1],
   )
 
-// 加入行程：人数 = 客人数
 function add(room) {
   const n = qty.value[room.room_type_id]
   addToTrip(
@@ -117,13 +97,11 @@ function add(room) {
 
 <template>
   <div class="page">
-    <!-- 加载中：大图位置先放一块骨架屏 -->
     <div v-if="loading" class="skeleton hero-skeleton" />
 
     <template v-else-if="hotel">
       <RouterLink :to="backLink" class="back"><el-icon><ArrowLeft /></el-icon>Back to hotels in {{ hotel.city }}</RouterLink>
 
-      <!-- ========== 大图 + 压在图上的名称 ========== -->
       <div class="hero">
         <CoverImage :src="hotel.image_url" :text="hotel.name" height="360px" />
         <div class="hero-shade" />
@@ -139,14 +117,12 @@ function add(room) {
         </div>
       </div>
 
-      <!-- 三块用网格区域排：宽屏时 about、rooms 在左，stay 在右边跨两行；窄屏时 about → stay → rooms -->
       <div class="layout">
         <section class="about surface">
           <h3>About this hotel</h3>
           <p>{{ hotel.description || 'No description yet.' }}</p>
         </section>
 
-        <!-- ========== Your stay ========== -->
         <aside class="stay surface">
           <h3>Your stay</h3>
           <span class="field-label"><el-icon><Calendar /></el-icon>Check-in → Check-out</span>
@@ -176,7 +152,6 @@ function add(room) {
           </el-button>
         </aside>
 
-        <!-- ========== 房型 ========== -->
         <section class="rooms">
           <div class="section-head">
             <div>
@@ -189,7 +164,6 @@ function add(room) {
             <div v-for="i in 3" :key="i" class="skeleton room-skeleton" />
           </template>
           <template v-else-if="datesValid">
-            <!-- 剩余为 0 的房型加上 sold-out 类，整张卡片变灰 -->
             <div v-for="r in rooms" :key="r.room_type_id" class="room surface" :class="{ 'sold-out': r.rooms_left === 0 }">
               <div class="room-main">
                 <h4>{{ r.name }}</h4>
@@ -211,7 +185,6 @@ function add(room) {
 
               <div class="room-qty">
                 <span class="muted small">Rooms</span>
-                <!-- 最多选到剩余间数（最多 10 间）；售罄时最小值和最大值都是 0，两个按钮都不能点 -->
                 <NumberStepper
                   v-model="qty[r.room_type_id]"
                   :min="r.rooms_left ? 1 : 0"
@@ -224,7 +197,6 @@ function add(room) {
                 <el-button v-else-if="inCart(r)" round disabled :icon="Check">Added</el-button>
                 <template v-else>
                   <el-button type="primary" round :disabled="!fits(r)" @click="add(r)">Add to trip</el-button>
-                  <!-- 住不下时提示，按钮禁用 -->
                   <div v-if="!fits(r)" class="danger-text small">Not enough beds for {{ plural(guests, 'guest') }}</div>
                 </template>
               </div>
@@ -254,7 +226,6 @@ function add(room) {
   font-weight: 600;
 }
 
-/* ---------- 大图 ---------- */
 .hero {
   position: relative;
   border-radius: var(--tg-radius-lg);
@@ -294,8 +265,6 @@ function add(room) {
   color: #f5a623;
 }
 
-/* ---------- 三块的网格区域 ---------- */
-/* grid-template-areas：用名字画出布局。宽屏两列：左列 about 在上、rooms 在下；右列 stay 跨两行 */
 .layout {
   display: grid;
   grid-template-columns: 1fr 330px;
@@ -319,7 +288,6 @@ function add(room) {
   line-height: 1.7;
   color: #475467;
 }
-/* Your stay：sticky 让它在右栏里滚动时一直贴在导航栏下面 */
 .stay {
   grid-area: stay;
   position: sticky;
@@ -329,8 +297,6 @@ function add(room) {
   flex-direction: column;
   gap: 12px;
 }
-/* 日期范围选择器默认固定 350 像素宽，会超出这张卡片，改成跟卡片一样宽。
-   el-date-picker 的根元素拿不到本组件的 scoped 标记，所以要用 :deep() 才能选中它 */
 .stay :deep(.el-date-editor) {
   width: 100% !important;
 }
@@ -346,7 +312,6 @@ function add(room) {
   width: 100%;
 }
 
-/* ---------- 房型卡片 ---------- */
 .rooms {
   grid-area: rooms;
 }
@@ -389,7 +354,6 @@ function add(room) {
   gap: 4px;
   min-width: 130px;
 }
-/* 售罄：整张卡片变淡 */
 .room.sold-out {
   opacity: 0.55;
 }

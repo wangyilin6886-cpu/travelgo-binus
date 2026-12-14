@@ -1,8 +1,3 @@
-<!--
-  UserDetail.vue —— 用户详情（地址 /admin/users/:id）
-  上面是用户信息（姓名、邮箱、电话、角色、注册时间、是否启用），
-  下面是这个用户的全部订单，点击一行进入订单详情。
--->
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

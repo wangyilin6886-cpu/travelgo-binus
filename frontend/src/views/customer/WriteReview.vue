@@ -1,11 +1,3 @@
-<!--
-  WriteReview.vue —— 写评价（地址 /my-bookings/6/review/3，需要登录）
-  :id 是订单编号，:packageId 是要评价的套餐编号。
-  只有已完成（completed）的套餐订单可以评价，每个套餐每人只能评一次：
-    页面先读订单详情，确认这个套餐的 can_review 为 true 才显示表单；
-    真正的检查在数据库触发器和 UNIQUE 约束里，绕过页面直接调接口也评不了。
-  评分 1–5 星必填（大号星星，旁边显示 Poor … Excellent），评论可选（最多 1000 字）。提交后回到订单详情。
--->
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -22,7 +14,6 @@ const loading = ref(true)
 const submitting = ref(false)
 const form = reactive({ rating: 0, comment: '' })
 
-// 订单里要评价的那个套餐（地址里的 packageId 是字符串，转成数字再比较）
 const item = computed(() => booking.value?.packages.find((p) => p.package_id === Number(route.params.packageId)))
 
 onMounted(async () => {
@@ -33,7 +24,6 @@ onMounted(async () => {
   }
 })
 
-// 回到订单详情
 const back = () => router.push(`/my-bookings/${route.params.id}`)
 
 async function submit() {
@@ -47,7 +37,6 @@ async function submit() {
     ElMessage.success('Thank you for your review!')
     back()
   } catch {
-    // 没完成行程、已经评过等，http.js 已经弹出原因
   } finally {
     submitting.value = false
   }
@@ -63,7 +52,6 @@ async function submit() {
     <div v-if="loading" class="skeleton card-skeleton" />
 
     <section v-else-if="item" class="card surface">
-      <!-- 要评价的套餐 -->
       <div class="trip">
         <span class="icon-circle big"><el-icon><Suitcase /></el-icon></span>
         <div>
@@ -72,7 +60,6 @@ async function submit() {
         </div>
       </div>
 
-      <!-- 这个套餐不能评价：订单还没完成，或者已经评过 -->
       <el-alert
         v-if="!item.can_review"
         type="info"
@@ -83,7 +70,6 @@ async function submit() {
 
       <el-form v-else label-position="top" @submit.prevent="submit">
         <el-form-item label="Your rating">
-          <!-- el-rate 选星；show-text 在星星旁边显示对应文字 -->
           <el-rate
             v-model="form.rating"
             show-text
@@ -93,7 +79,6 @@ async function submit() {
           />
         </el-form-item>
         <el-form-item label="Your review (optional)">
-          <!-- maxlength + show-word-limit：最多 1000 字，右下角显示已输入字数 -->
           <el-input
             v-model="form.comment"
             type="textarea"
@@ -145,7 +130,6 @@ async function submit() {
   align-items: center;
   gap: 4px;
 }
-/* 星星放大一点，更好点 */
 .big-rate {
   --el-rate-icon-size: 30px;
   height: 40px;

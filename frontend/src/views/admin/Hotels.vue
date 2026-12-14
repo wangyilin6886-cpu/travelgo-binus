@@ -1,10 +1,3 @@
-<!--
-  Hotels.vue —— 酒店管理（地址 /admin/hotels）
-  表格列出全部酒店：名称、城市、星级、房型数、启用开关；可以按名称或城市搜索。
-  启用开关直接调后端停用或启用（停用后前台搜不到、不能订，已有订单不受影响）。
-  Add hotel 弹窗新建酒店，建好后直接进入编辑页添加房型；Edit 进入编辑页（/admin/hotels/:id）。
-  酒店不能删除，只能停用（有订单的产品只停用、不删）。
--->
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -20,7 +13,6 @@ const destinations = ref([])
 const loading = ref(false)
 const keyword = ref('')
 
-// 按关键字在浏览器里筛选（酒店不多，不用请求后端）
 const visible = computed(() => {
   const k = keyword.value.trim().toLowerCase()
   return k ? rows.value.filter((h) => `${h.name} ${h.city}`.toLowerCase().includes(k)) : rows.value
@@ -39,7 +31,6 @@ onMounted(async () => {
   destinations.value = await adminDestinations().catch(() => [])
 })
 
-// ---------- 新增酒店弹窗 ----------
 const dialog = ref(false)
 const saving = ref(false)
 const formRef = ref()
@@ -67,9 +58,8 @@ async function save() {
     const hotel = await createHotel({ ...form, description: form.description || null, image_url: form.image_url || null })
     ElMessage.success('Hotel created. Now add its room types.')
     dialog.value = false
-    router.push(`/admin/hotels/${hotel.hotel_id}`) // 去编辑页添加房型
+    router.push(`/admin/hotels/${hotel.hotel_id}`)
   } catch {
-    // http.js 已提示
   } finally {
     saving.value = false
   }

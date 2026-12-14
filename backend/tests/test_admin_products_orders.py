@@ -1,15 +1,3 @@
-# =====================================================================
-# tests/test_admin_products_orders.py —— 后台：图片上传、酒店 + 房型、套餐 + 出发日期、订单管理（含 CSV 导出）
-#
-# 运行：.venv\Scripts\python -m tests.test_admin_products_orders
-#
-# 测试数据（结束时只删除这些）：
-#   名字以 "ZZ Admin Test" 开头的酒店（含房型）和套餐（含出发日期）
-#   护照号以 ZZTP 开头的旅客和他们的订单
-#   用户 zz-csv-test@example.com（名字故意以 = 开头，测 CSV 注入）
-#   本次测试上传的图片文件（static/uploads 里新出现的文件）
-# 几个部分要按顺序跑：订单管理那部分要用前面建的房型和套餐订单，编号存在 ids 里传过去。
-# =====================================================================
 
 import asyncio
 import csv
@@ -42,20 +30,15 @@ async def snapshot():
                                     (SELECT SUM(is_active) FROM hotels), (SELECT SUM(is_active) FROM tour_packages)"""))[0])
 
 
-# =====================================================================
-# 图片上传
-# =====================================================================
 
 async def uploads(c, ADM, CUS, made_files: set):
     print("\n==== uploads ====")
     before = set(os.listdir(UPLOAD_DIR))
-    # 三种格式各造一个「文件头正确」的小文件：后端只看开头几个字节判断格式
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
     jpg = b"\xff\xd8\xff\xe0" + b"\x00" * 100
     webp = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 100
     for kind, data, ext, content_type in (("png", png, ".png", "image/png"), ("jpg", jpg, ".jpg", "image/jpeg"),
                                           ("webp", webp, ".webp", "image/webp")):
-        # files={"file": (文件名, 内容, 类型)}：httpx 按 multipart/form-data 上传，字段名 file
         r = check(f"upload {kind}", await c.post("/api/admin/uploads", headers=ADM, files={"file": (f"cover.{kind}", data, content_type)}), 201)
         url = r.json().get("url", "")
         verify(f"  url /static/uploads/<32 hex>{ext}", url.startswith("/static/uploads/") and url.endswith(ext)
@@ -73,9 +56,6 @@ async def uploads(c, ADM, CUS, made_files: set):
     verify("  exactly 4 files written", len(new) == 4, sorted(new))
 
 
-# =====================================================================
-# 酒店和房型
-# =====================================================================
 
 async def hotels(c, ADM, CUS, ids: dict):
     print("\n==== hotels & room types ====")
@@ -110,7 +90,6 @@ async def hotels(c, ADM, CUS, ids: dict):
     detail = (await c.get(f"/api/admin/hotels/{hid}", headers=ADM)).json()
     verify("  hotel detail lists it", [rt["room_type_id"] for rt in detail["room_types"]] == [rid])
 
-    # 停用后前台搜不到
     check_in = date.today() + timedelta(days=20)
     search = f"/api/hotels/search?destination_id=2&check_in={check_in}&check_out={check_in + timedelta(days=3)}&rooms=1&guests=1"
     verify("  public search finds the new hotel", any(h["hotel_id"] == hid for h in (await c.get(search)).json()))
@@ -118,7 +97,6 @@ async def hotels(c, ADM, CUS, ids: dict):
     verify("  hidden from public search", all(h["hotel_id"] != hid for h in (await c.get(search)).json()))
     check("activate hotel -> 204", await c.patch(f"/api/admin/hotels/{hid}/status", headers=ADM, json={"is_active": True}), 204)
 
-    # 3 间里订出 2 间（连住 3 晚），再试着把总间数改小
     check("customer books 2 rooms for 3 nights", await c.post("/api/bookings", headers=CUS, json={
         "hotels": [{"room_type_id": rid, "check_in": str(check_in), "check_out": str(check_in + timedelta(days=3)), "num_rooms": 2}],
         "travelers": [T("ZZ Hotel Guest", "01")]}), 201, False)
@@ -129,7 +107,7 @@ async def hotels(c, ADM, CUS, ids: dict):
     rooms = (await c.get(f"/api/hotels/{hid}/rooms?check_in={check_in}&check_out={check_in + timedelta(days=1)}")).json()
     verify("  public rooms_left is 0, not negative", rooms and rooms[0]["rooms_left"] == 0, rooms)
     check("create a 2nd room type", await c.post(f"/api/admin/hotels/{hid}/room-types", headers=ADM, json={**room, "name": "ZZ Suite"}), 201, False)
-    suite = (await q("SELECT room_type_id FROM room_types WHERE hotel_id = :h AND name = 'ZZ Suite'", h=hid))[0][0]
+    suite = (await q("SELECT room_type_id FROM room_types WHERE hotel_id = %(h)s AND name = 'ZZ Suite'", h=hid))[0][0]
     check("rename it to ZZ Twin -> 409", await c.put(f"/api/admin/room-types/{suite}", headers=ADM, json={**room, "name": "ZZ Twin"}), 409)
     check("update room type 999999 -> 404", await c.put("/api/admin/room-types/999999", headers=ADM, json=room), 404)
     r = check("delete a booked room type -> 409", await c.delete(f"/api/admin/room-types/{rid}", headers=ADM), 409)
@@ -140,9 +118,6 @@ async def hotels(c, ADM, CUS, ids: dict):
     verify("  list shows room_type_count 1", next(h for h in hotels_now if h["hotel_id"] == hid)["room_type_count"] == 1)
 
 
-# =====================================================================
-# 套餐和出发日期
-# =====================================================================
 
 async def packages(c, ADM, CUS, ids: dict):
     print("\n==== packages & departures ====")
@@ -193,12 +168,11 @@ async def packages(c, ADM, CUS, ids: dict):
     check("move it onto the 2nd departure's date -> 409", await c.put(f"/api/admin/schedules/{s1}", headers=ADM, json={**dep2, "total_slots": 6}), 409)
     check("update departure 999999 -> 404", await c.put("/api/admin/schedules/999999", headers=ADM, json=dep1), 404)
 
-    # 套餐改成 4 天后，已有的 3 天出发日期再保存就要改结束日期
     r = check("update package to 4 days", await c.put(f"/api/admin/packages/{pid}", headers=ADM, json={**body, "duration_days": 4}), 200)
     verify("  detail has both departures", len(r.json().get("schedules", [])) == 2)
     check("old 3-day departure now fails the length rule -> 400", await c.put(f"/api/admin/schedules/{s2}", headers=ADM, json=dep2), 400)
     check("fixed to 4 days -> 200", await c.put(f"/api/admin/schedules/{s2}", headers=ADM, json={**dep2, "end_date": str(start + timedelta(days=13))}), 200, False)
-    await c.put(f"/api/admin/packages/{pid}", headers=ADM, json=body)  # 改回 3 天
+    await c.put(f"/api/admin/packages/{pid}", headers=ADM, json=body)
 
     r = check("delete a booked departure -> 409", await c.delete(f"/api/admin/schedules/{s1}", headers=ADM), 409)
     verify("  message", r.json().get("detail") == f"Cannot delete the departure on {start}: it is used by 1 booking", r.json())
@@ -206,9 +180,6 @@ async def packages(c, ADM, CUS, ids: dict):
     check("delete it again -> 404", await c.delete(f"/api/admin/schedules/{s2}", headers=ADM), 404)
 
 
-# =====================================================================
-# 订单管理
-# =====================================================================
 
 async def orders(c, ADM, CUS, ids: dict):
     print("\n==== admin bookings ====")
@@ -247,21 +218,19 @@ async def orders(c, ADM, CUS, ids: dict):
            and {"flights", "hotels", "packages", "travelers", "payments", "can_cancel"} <= set(r.json()))
     check("booking 999999 -> 404", await c.get("/api/admin/bookings/999999", headers=ADM), 404)
 
-    # 改状态：用套餐部分建的那一单（pending）。合不合法全由触发器 trg_bookings_before_update 判断
     bid = ids["package_booking"]
     r = check("pending -> completed -> 409 (trigger)", await c.patch(f"/api/admin/bookings/{bid}/status", headers=ADM, json={"status": "completed"}), 409)
     verify("  trigger message", r.json().get("detail") == "Booking status cannot change from pending to completed", r.json())
     check("pending -> confirmed (paid offline) -> 204", await c.patch(f"/api/admin/bookings/{bid}/status", headers=ADM, json={"status": "confirmed"}), 204)
     check("confirmed -> confirmed (no change) -> 204", await c.patch(f"/api/admin/bookings/{bid}/status", headers=ADM, json={"status": "confirmed"}), 204)
     check("confirmed -> completed -> 204", await c.patch(f"/api/admin/bookings/{bid}/status", headers=ADM, json={"status": "completed"}), 204)
-    verify("  saved", (await q("SELECT status FROM bookings WHERE booking_id = :b", b=bid))[0][0] == "completed")
+    verify("  saved", (await q("SELECT status FROM bookings WHERE booking_id = %(b)s", b=bid))[0][0] == "completed")
     detail = (await c.get(f"/api/bookings/{bid}", headers=CUS)).json()
     verify("  the customer can now review the package", any(p["can_review"] for p in detail["packages"]))
     check("completed -> confirmed -> 409", await c.patch(f"/api/admin/bookings/{bid}/status", headers=ADM, json={"status": "confirmed"}), 409)
     check("status cancelled via PATCH -> 422", await c.patch(f"/api/admin/bookings/{bid}/status", headers=ADM, json={"status": "cancelled"}), 422, False)
     check("status of booking 999999 -> 404", await c.patch("/api/admin/bookings/999999/status", headers=ADM, json={"status": "confirmed"}), 404)
 
-    # ---------- 导出 CSV ----------
     r = check("export all", await c.get("/api/admin/bookings/export.csv", headers=ADM), 200, False)
     verify("  CSV content type + download file name", r.headers["content-type"].startswith("text/csv")
            and r.headers.get("content-disposition") == 'attachment; filename="bookings.csv"')
@@ -272,7 +241,6 @@ async def orders(c, ADM, CUS, ids: dict):
     verify("  filters apply to the export", len(rows) - 1 == (await q("SELECT COUNT(*) FROM bookings WHERE status = 'cancelled'"))[0][0]
            and all(row[4] == "cancelled" for row in rows[1:]))
 
-    # CSV 注入：注册一个名字以 = 开头的客户并让他下一单，导出时这个名字前面必须加上单引号
     evil = '=HYPERLINK("http://example.com","x")'
     check("register a customer named like a formula", await c.post("/api/auth/register", json={"email": CSV_EMAIL, "password": CUSTOMER_PASSWORD, "full_name": evil}), 201, False)
     EVIL = await login(c, CSV_EMAIL, CUSTOMER_PASSWORD)
@@ -287,8 +255,8 @@ async def orders(c, ADM, CUS, ids: dict):
 
 
 async def main():
-    leftovers = (await q("""SELECT (SELECT COUNT(*) FROM hotels WHERE name LIKE :n) + (SELECT COUNT(*) FROM tour_packages WHERE title LIKE :n)
-                                 + (SELECT COUNT(*) FROM travelers WHERE passport_no LIKE :p) + (SELECT COUNT(*) FROM users WHERE email = :e)""",
+    leftovers = (await q("""SELECT (SELECT COUNT(*) FROM hotels WHERE name LIKE %(n)s) + (SELECT COUNT(*) FROM tour_packages WHERE title LIKE %(n)s)
+                                 + (SELECT COUNT(*) FROM travelers WHERE passport_no LIKE %(p)s) + (SELECT COUNT(*) FROM users WHERE email = %(e)s)""",
                          n=NAME + "%", p=PREFIX + "%", e=CSV_EMAIL))[0][0]
     if leftovers:
         await abort("test hotels / packages / travelers / users already exist")
@@ -304,15 +272,14 @@ async def main():
             await packages(c, ADM, CUS, ids)
             await orders(c, ADM, CUS, ids)
     finally:
-        # 先删订单（含 CSV 测试用户的订单），再删旅客、用户、房型、酒店、出发日期、套餐，最后删上传的文件
-        csv_bookings = [row[0] for row in await q("SELECT b.booking_id FROM bookings b JOIN users u ON u.user_id = b.user_id WHERE u.email = :e", e=CSV_EMAIL)]
+        csv_bookings = [row[0] for row in await q("SELECT b.booking_id FROM bookings b JOIN users u ON u.user_id = b.user_id WHERE u.email = %(e)s", e=CSV_EMAIL)]
         await delete_bookings(await bookings_of_test_travelers(PREFIX) + csv_bookings)
-        await x("DELETE FROM travelers WHERE passport_no LIKE :p", p=PREFIX + "%")
-        await x("DELETE FROM users WHERE email = :e", e=CSV_EMAIL)
-        await x("DELETE FROM room_types WHERE hotel_id IN (SELECT hotel_id FROM hotels WHERE name LIKE :n)", n=NAME + "%")
-        await x("DELETE FROM hotels WHERE name LIKE :n", n=NAME + "%")
-        await x("DELETE FROM package_schedules WHERE package_id IN (SELECT package_id FROM tour_packages WHERE title LIKE :n)", n=NAME + "%")
-        await x("DELETE FROM tour_packages WHERE title LIKE :n", n=NAME + "%")
+        await x("DELETE FROM travelers WHERE passport_no LIKE %(p)s", p=PREFIX + "%")
+        await x("DELETE FROM users WHERE email = %(e)s", e=CSV_EMAIL)
+        await x("DELETE FROM room_types WHERE hotel_id IN (SELECT hotel_id FROM hotels WHERE name LIKE %(n)s)", n=NAME + "%")
+        await x("DELETE FROM hotels WHERE name LIKE %(n)s", n=NAME + "%")
+        await x("DELETE FROM package_schedules WHERE package_id IN (SELECT package_id FROM tour_packages WHERE title LIKE %(n)s)", n=NAME + "%")
+        await x("DELETE FROM tour_packages WHERE title LIKE %(n)s", n=NAME + "%")
         for name in made_files:
             (UPLOAD_DIR / name).unlink(missing_ok=True)
         after = await snapshot()

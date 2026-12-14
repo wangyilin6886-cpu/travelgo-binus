@@ -1,10 +1,3 @@
-<!--
-  HotelEdit.vue —— 编辑酒店和它的房型（地址 /admin/hotels/:id）
-  上面是酒店信息表单（城市、名称、地址、星级、介绍、图片），点 Save 保存；
-  下面是房型子表（名称、每间住几人、每晚价格、总间数），在弹窗里新增或修改，也可以删除。
-  被订过的房型不能删除（外键 RESTRICT，后端返回 409）。
-  剩余房间不在这里改：它是按订单实时算的，只要改总间数。
--->
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -30,7 +23,6 @@ const loading = ref(true)
 const destinations = ref([])
 const roomTypes = ref([])
 
-// ---------- 酒店表单 ----------
 const formRef = ref()
 const form = reactive({ destination_id: null, name: '', address: '', star_rating: 3, description: '', image_url: '' })
 const saving = ref(false)
@@ -40,7 +32,6 @@ const rules = {
   address: [{ required: true, message: 'Required', trigger: 'blur' }],
 }
 
-// 加载酒店详情：表单字段和房型列表
 async function load() {
   loading.value = true
   try {
@@ -75,13 +66,11 @@ async function saveHotel() {
     await updateHotel(hotelId, { ...form, description: form.description || null, image_url: form.image_url || null })
     ElMessage.success('Hotel saved')
   } catch {
-    // http.js 已提示
   } finally {
     saving.value = false
   }
 }
 
-// ---------- 房型弹窗 ----------
 const roomDialog = ref(false)
 const roomEditingId = ref(null)
 const roomFormRef = ref()
@@ -115,7 +104,6 @@ async function saveRoom() {
     roomDialog.value = false
     load()
   } catch {
-    // http.js 已提示
   } finally {
     savingRoom.value = false
   }
@@ -128,7 +116,6 @@ async function removeRoom(row) {
     ElMessage.success('Room type deleted')
     load()
   } catch {
-    // 被订过时返回 409，http.js 已提示
   }
 }
 </script>

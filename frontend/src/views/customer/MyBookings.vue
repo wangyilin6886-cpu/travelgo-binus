@@ -1,10 +1,3 @@
-<!--
-  MyBookings.vue —— 我的订单（地址 /my-bookings，需要登录）
-  上面是按状态分的胶囊按钮（全部、待付款、已确认、已完成、已取消），
-  下面是订单卡片：左边是订单里包含的产品图标（机票、酒店、套餐各一个圆），
-  中间是订单号 + 状态标签、行程日期、旅客人数、下单时间，右边是总额；
-  待付款的订单在卡片底部显示付款倒计时。点击卡片进入订单详情。分页显示（报告 Q9）。
--->
 <script setup>
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -18,7 +11,6 @@ import { formatDate, formatDateTime, ITEM_LABELS, plural } from '@/utils/format'
 
 const router = useRouter()
 
-// 当前标签：'all' 或某个状态
 const status = ref('all')
 const bookings = ref([])
 const total = ref(0)
@@ -34,14 +26,13 @@ const TABS = [
   { name: 'cancelled', label: 'Cancelled' },
 ]
 
-// 产品类型 → 图标：后端的 item_types 是 ['flight', 'hotel', 'package'] 这样的数组
 const ITEM_ICONS = { flight: PlaneIcon, hotel: OfficeBuilding, package: Suitcase }
 
 async function load() {
   loading.value = true
   try {
     const data = await myBookings({
-      status: status.value === 'all' ? undefined : status.value, // 'all' 时不传 status
+      status: status.value === 'all' ? undefined : status.value,
       page: page.value,
       size,
     })
@@ -55,7 +46,6 @@ async function load() {
   }
 }
 
-// 切换标签时回到第一页并重新加载；immediate：页面打开时先加载一次
 watch(
   status,
   () => {
@@ -84,7 +74,6 @@ watch(
     <template v-else>
       <article v-for="b in bookings" :key="b.booking_id" class="booking surface" @click="router.push(`/my-bookings/${b.booking_id}`)">
         <div class="row">
-          <!-- 订单里包含的产品：每种一个圆形图标，鼠标停上去显示文字 -->
           <div class="item-icons">
             <span v-for="t in b.item_types" :key="t" class="icon-circle" :title="ITEM_LABELS[t] || t">
               <el-icon><component :is="ITEM_ICONS[t]" /></el-icon>
@@ -108,7 +97,6 @@ watch(
             <span class="more">View details <el-icon><ArrowRight /></el-icon></span>
           </div>
         </div>
-        <!-- 待付款：卡片底部显示还剩多久（超时会被事件自动取消） -->
         <PayCountdown v-if="b.status === 'pending'" :created-at="b.created_at" class="countdown" />
       </article>
 
@@ -157,7 +145,6 @@ watch(
   align-items: center;
   gap: 18px;
 }
-/* 产品图标：几个圆稍微叠在一起（负的左边距），像一摞小徽章 */
 .item-icons {
   display: flex;
   width: 96px;

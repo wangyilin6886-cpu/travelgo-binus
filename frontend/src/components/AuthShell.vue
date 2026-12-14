@@ -1,15 +1,3 @@
-<!--
-  AuthShell.vue —— 登录页和注册页共用的外框：左边大图，右边表单
-  用法：
-    <AuthShell title="Welcome back" subtitle="Log in to see your trips">
-      <el-form>…</el-form>
-    </AuthShell>
-  左边：目的地大图 + 暗色渐变，上面是 Logo、一句标语和三条卖点（utils/brand.js 的 PERKS）；
-  右边：标题、说明，下面的 <slot /> 是各页面自己的表单。
-  窄屏（手机）时左边的大图隐藏，只留表单，Logo 移到表单上方。
-  登录页、注册页不在 CustomerLayout 里面（没有导航栏），所以最外层自己加上 tg-customer 类，
-  让 main.css 里前台专用的样式（渐变主按钮等）对这两页也生效。
--->
 <script setup>
 import PlaneIcon from '@/components/PlaneIcon.vue'
 import { HERO_IMAGE, PERKS } from '@/utils/brand'
@@ -32,7 +20,6 @@ defineProps({
         <div>
           <h2>Your next trip<br />starts here.</h2>
           <ul class="perks">
-            <!-- 只取前三条卖点，左边地方有限 -->
             <li v-for="p in PERKS.slice(0, 3)" :key="p.title">
               <span class="perk-icon"><el-icon><component :is="p.icon" /></el-icon></span>
               <div>
@@ -48,14 +35,12 @@ defineProps({
 
     <main class="auth-main">
       <div class="auth-card">
-        <!-- 手机上左边大图隐藏了，Logo 放到这里 -->
         <RouterLink to="/" class="logo mobile-only">
           <span class="logo-mark"><el-icon><PlaneIcon /></el-icon></span>
           <span class="logo-text">Travel<span>Go</span></span>
         </RouterLink>
         <h1>{{ title }}</h1>
         <p v-if="subtitle" class="subtitle">{{ subtitle }}</p>
-        <!-- 各页面自己的表单显示在这里 -->
         <slot />
       </div>
     </main>
@@ -63,7 +48,6 @@ defineProps({
 </template>
 
 <style scoped>
-/* 左右两栏：左边大图占 45%，右边表单 */
 .auth-page {
   min-height: 100vh;
   display: grid;
@@ -71,7 +55,6 @@ defineProps({
   background: #fff;
 }
 
-/* ---------- 左边大图 ---------- */
 .auth-aside {
   position: relative;
   background-size: cover;
@@ -118,7 +101,6 @@ defineProps({
   opacity: 0.8;
   font-size: 13px;
 }
-/* 卖点前面的毛玻璃圆形图标 */
 .perk-icon {
   width: 38px;
   height: 38px;
@@ -137,7 +119,6 @@ defineProps({
   font-size: 12px;
 }
 
-/* ---------- Logo（和导航栏里的同一个样子） ---------- */
 .logo {
   display: inline-flex;
   align-items: center;
@@ -176,7 +157,6 @@ defineProps({
   margin-bottom: 24px;
 }
 
-/* ---------- 右边表单 ---------- */
 .auth-main {
   display: flex;
   align-items: center;

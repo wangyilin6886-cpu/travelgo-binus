@@ -1,15 +1,3 @@
-<!--
-  FlightSearch.vue —— 机票搜索结果页（地址 /flights?origin_id=1&dest_id=2&date=2026-11-05&passengers=2）
-  从上到下：
-    1. 精简搜索条：一行「Jakarta (CGK) → Tokyo (NRT) · Thu, 05 Nov · 2 travelers」+「Modify search」按钮，
-       滚动时贴在导航栏下面；点 Modify 才展开完整的搜索框。还没有搜索条件时直接显示完整的搜索框；
-    2. 低价日历：所选日期前后共 7 天，每天能订的最低价（报告 Q20），最便宜的那天标「Lowest」，点哪天搜哪天；
-    3. 左侧筛选（航空公司、价格、起飞时段）+ 右侧结果列表和排序。
-       每张结果卡片：航空公司徽章、起降时间、中间一条带小飞机的航线、每人价格和总价；
-       剩余座位少于 10 个时显示红色的「Only N seats left」；点击 Select 加入行程（人数 = 搜索时选的乘客数）。
-  搜索条件在地址参数里：地址一变就重新请求后端（报告 Q1）；
-  筛选和排序在浏览器里对已经拿到的结果做，不用重新请求。
--->
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -27,24 +15,22 @@ const route = useRoute()
 const router = useRouter()
 const cart = useCartStore()
 
-const flights = ref([])        // 后端返回的当天全部航班
+const flights = ref([])
 const loading = ref(false)
-const searched = ref(false)    // 是否已经搜索过（区分「还没搜」和「搜了没结果」两种空状态）
-const editing = ref(false)     // 是否展开了完整的搜索框（点了 Modify search）
-const destinations = ref([])   // 全部目的地：把地址里的编号换成「Jakarta (CGK)」显示在搜索条上
-const calendar = ref([])       // 低价日历的 7 天
-const popularRoutes = ref([])  // 还没搜索时显示的热门航线（雅加达出发的特价机票）
+const searched = ref(false)
+const editing = ref(false)
+const destinations = ref([])
+const calendar = ref([])
+const popularRoutes = ref([])
 const jakartaId = ref(null)
-const showFilters = ref(false) // 手机上筛选栏是否展开
-const calendarBox = ref(null)  // 低价日历那个元素（模板里 ref="calendarBox"）
+const showFilters = ref(false)
+const calendarBox = ref(null)
 
-// 筛选和排序条件
-const selectedAirlines = ref([])   // 勾选的航空公司；空数组表示不限
-const priceRange = ref([0, 0])     // 价格范围滑块 [最低, 最高]
-const timeSlots = ref([])          // 选中的起飞时段；空数组表示不限
-const sort = ref('price')          // 'price' 按价格，'depart' 按起飞时间
+const selectedAirlines = ref([])
+const priceRange = ref([0, 0])
+const timeSlots = ref([])
+const sort = ref('price')
 
-// 起飞时段：按起飞时间的小时数划分；icon 是每个时段方块上的图标
 const SLOTS = [
   { value: 'night', label: 'Night', range: '00:00–06:00', icon: MoonNight, from: 0, to: 6 },
   { value: 'morning', label: 'Morning', range: '06:00–12:00', icon: Sunrise, from: 6, to: 12 },
@@ -52,28 +38,22 @@ const SLOTS = [
   { value: 'evening', label: 'Evening', range: '18:00–24:00', icon: Moon, from: 18, to: 24 },
 ]
 
-// 地址里的条件齐不齐：三项都有才算一次搜索
 const hasQuery = computed(() => Boolean(route.query.origin_id && route.query.dest_id && route.query.date))
-// 当前地址里的乘客数（地址参数是字符串，转成数字）
 const passengers = computed(() => Number(route.query.passengers) || 1)
 
-// 目的地编号 → 「Jakarta (CGK)」；目的地列表还没回来时先显示省略号
 function placeLabel(id) {
   const d = destinations.value.find((x) => x.destination_id === Number(id))
   return d ? `${d.city} (${d.airport_code})` : '…'
 }
 
-// 结果里出现过的航空公司（去重），作为筛选的选项
 const airlineOptions = computed(() => [...new Set(flights.value.map((f) => f.airline))])
-// 结果里的最低价和最高价，作为价格滑块的两端
 const minPrice = computed(() => Math.min(...flights.value.map((f) => Number(f.price))))
 const maxPrice = computed(() => Math.max(...flights.value.map((f) => Number(f.price))))
 
-// 筛选 + 排序后的结果：页面上显示的就是它
 const visibleFlights = computed(() => {
   const list = flights.value.filter((f) => {
     const price = Number(f.price)
-    const hour = Number(f.depart_time.slice(11, 13)) // '2026-11-05T08:00:00' 的第 12–13 个字符就是小时
+    const hour = Number(f.depart_time.slice(11, 13))
     if (selectedAirlines.value.length && !selectedAirlines.value.includes(f.airline)) return false
     if (price < priceRange.value[0] || price > priceRange.value[1]) return false
     if (timeSlots.value.length) {
@@ -82,36 +62,28 @@ const visibleFlights = computed(() => {
     }
     return true
   })
-  // sort 会改动原数组，上面 filter 已经生成了新数组，所以这里排序不影响 flights
   return list.sort((a, b) =>
     sort.value === 'price' ? a.price - b.price : a.depart_time.localeCompare(b.depart_time),
   )
 })
 
-// 低价日历里最低的那个价格（「Lowest」标记给它）；7 天都没有航班时是 null
 const cheapestInCalendar = computed(() => {
   const prices = calendar.value.filter((d) => d.min_price !== null).map((d) => d.min_price)
   return prices.length ? Math.min(...prices) : null
 })
 
-// 低价日历：和航班同时请求，失败了就不显示（getFlightCalendar 是 silent 的，不会弹错误提示）
 async function loadCalendar() {
   const { origin_id, dest_id, date } = route.query
   calendar.value = await getFlightCalendar({ origin_id, dest_id, date, passengers: passengers.value }).catch(() => [])
-  // 手机上日历放不下 7 格，要左右滑。等页面按新数据画好（nextTick），把选中的那天滚到中间；
-  // 只改日历自己的横向滚动位置（scrollLeft），不会让整个页面上下跳
   await nextTick()
   const box = calendarBox.value
   const active = box?.querySelector('.cal-day.active')
   if (box && active) box.scrollLeft = active.offsetLeft - (box.clientWidth - active.clientWidth) / 2
 }
 
-// 按地址参数向后端搜索
 async function load() {
-  // 离开本页去别的页面时，地址参数也会变一次，这时不用搜索
   if (route.path !== '/flights') return
-  editing.value = false // 新的搜索开始了，收起完整搜索框
-  // 条件不全（例如直接点了导航栏的 Flights）就不搜，页面显示完整的搜索框
+  editing.value = false
   if (!hasQuery.value) {
     flights.value = []
     calendar.value = []
@@ -119,11 +91,11 @@ async function load() {
     return
   }
   loading.value = true
-  loadCalendar() // 不写 await：不等日历，航班结果先回来就先显示
+  loadCalendar()
   try {
     const { origin_id, dest_id, date } = route.query
     flights.value = await searchFlights({ origin_id, dest_id, date, passengers: passengers.value })
-    resetFilters() // 每次新搜索都重置筛选条件，价格滑块拉满
+    resetFilters()
   } catch {
     flights.value = []
   } finally {
@@ -132,19 +104,16 @@ async function load() {
   }
 }
 
-// 清空筛选：航空公司、时段都不限，价格滑块拉到两头
 function resetFilters() {
   selectedAirlines.value = []
   timeSlots.value = []
   priceRange.value = flights.value.length ? [minPrice.value, maxPrice.value] : [0, 0]
 }
 
-// 地址参数一变（新的搜索）就重新加载；immediate：页面刚打开时也执行一次
 watch(() => route.query, load, { immediate: true })
 
 onMounted(async () => {
   destinations.value = await getDestinations().catch(() => [])
-  // 还没有搜索条件时，搜索框下面列出几条「热门航线」（雅加达出发、每个目的地最便宜的一班），点一下直接搜
   const jakarta = destinations.value.find((d) => d.airport_code === 'CGK')
   if (jakarta) {
     jakartaId.value = jakarta.destination_id
@@ -152,28 +121,23 @@ onMounted(async () => {
   }
 })
 
-// 点低价日历的某一天：只换日期，其余条件不变
 function pickDay(d) {
   if (d.day !== route.query.date) router.push({ path: '/flights', query: { ...route.query, date: d.day } })
 }
 
-// 点起飞时段方块：没选的加进去，已选的去掉
 function toggleSlot(value) {
   timeSlots.value = timeSlots.value.includes(value)
     ? timeSlots.value.filter((v) => v !== value)
     : [...timeSlots.value, value]
 }
 
-// 热门航线的跳转地址：搜那一天、1 个人
 const routeLink = (d) => ({
   path: '/flights',
   query: { origin_id: jakartaId.value, dest_id: d.destination_id, date: d.depart_time.slice(0, 10), passengers: 1 },
 })
 
-// 这个航班是不是已经在购物车里（按钮显示 Added 并禁用）
 const inCart = (f) => cart.flights.some((x) => x.flight_id === f.flight_id)
 
-// 加入行程：只保存显示需要的字段，人数就是搜索时的乘客数
 function select(f) {
   const { flight_id, airline, flight_no, origin, destination, depart_time, arrive_time } = f
   addToTrip(
@@ -186,14 +150,12 @@ function select(f) {
 
 <template>
   <div class="page">
-    <!-- ========== 1. 精简搜索条 / 完整搜索框 ========== -->
     <div v-if="hasQuery && !editing" class="summary-bar surface">
       <span class="icon-circle"><el-icon><PlaneIcon class="east" /></el-icon></span>
       <div class="summary-text">
         <strong>{{ placeLabel(route.query.origin_id) }} <span class="accent">→</span> {{ placeLabel(route.query.dest_id) }}</strong>
         <span class="muted">{{ shortDate(route.query.date) }} · {{ plural(passengers, 'traveler') }} · One way</span>
       </div>
-      <!-- 文字包在 btn-text 里：手机上只显示图标（main.css） -->
       <el-button round :icon="Edit" aria-label="Modify search" @click="editing = true">
         <span class="btn-text">Modify search</span>
       </el-button>
@@ -209,7 +171,6 @@ function select(f) {
       <FlightSearchForm :initial="route.query" />
     </div>
 
-    <!-- 还没有搜索条件：显示热门航线 -->
     <section v-if="!hasQuery" class="popular">
       <div class="section-head">
         <div>
@@ -230,10 +191,7 @@ function select(f) {
     </section>
 
     <template v-else>
-      <!-- ========== 2. 低价日历 ========== -->
-      <!-- ref="calendarBox"：拿到这个元素，手机上自动把选中的那天滚到中间 -->
       <div v-if="calendar.length" ref="calendarBox" class="calendar surface">
-        <!-- 当天没有能订的航班时（min_price 为 null）这一格禁用，价格显示一条横线 -->
         <button
           v-for="d in calendar"
           :key="d.day"
@@ -254,8 +212,6 @@ function select(f) {
       </div>
 
       <div class="layout">
-        <!-- ========== 3. 左侧筛选 ========== -->
-        <!-- 手机上默认收起，点结果上方的「Filters」按钮才展开（open 类，规则在 main.css） -->
         <aside class="filter-panel surface" :class="{ open: showFilters }">
           <div class="panel-head">
             <h3>Filters</h3>
@@ -263,7 +219,6 @@ function select(f) {
           </div>
 
           <h4>Airlines</h4>
-          <!-- 多选框组：勾选的航空公司名放进 selectedAirlines 数组 -->
           <el-checkbox-group v-model="selectedAirlines" class="vertical">
             <el-checkbox v-for="a in airlineOptions" :key="a" :value="a">{{ a }}</el-checkbox>
           </el-checkbox-group>
@@ -271,7 +226,6 @@ function select(f) {
 
           <h4>Price per person</h4>
           <template v-if="flights.length">
-            <!-- range：滑块有两个点，拖出一个范围；step 每次移动 5 万 -->
             <el-slider
               v-model="priceRange"
               range
@@ -285,7 +239,6 @@ function select(f) {
           </template>
 
           <h4>Departure time</h4>
-          <!-- 四个时段方块，点一下选中（主色描边），再点取消 -->
           <div class="slots">
             <button
               v-for="s in SLOTS"
@@ -302,7 +255,6 @@ function select(f) {
           </div>
         </aside>
 
-        <!-- ========== 右侧结果 ========== -->
         <div class="results">
           <div class="toolbar">
             <span class="muted">
@@ -318,7 +270,6 @@ function select(f) {
             </div>
           </div>
 
-          <!-- 加载中：三块和结果卡片差不多大小的骨架屏 -->
           <template v-if="loading">
             <div v-for="i in 3" :key="i" class="skeleton flight-skeleton" />
           </template>
@@ -333,7 +284,6 @@ function select(f) {
                 </div>
               </div>
 
-              <!-- 起飞时间和机场 —— 飞行时长和航线 —— 到达时间和机场 -->
               <div class="times">
                 <div class="point">
                   <div class="clock">{{ clock(f.depart_time) }}</div>
@@ -341,7 +291,6 @@ function select(f) {
                 </div>
                 <div class="line">
                   <span class="muted small">{{ duration(f.depart_time, f.arrive_time) }}</span>
-                  <!-- 航线：圆点 — 线 — 小飞机 — 线 — 圆点 -->
                   <div class="track">
                     <span class="dot" />
                     <span class="bar" />
@@ -354,7 +303,6 @@ function select(f) {
                 <div class="point">
                   <div class="clock">
                     {{ clock(f.arrive_time) }}
-                    <!-- 第二天才到（夜航）时显示 +1 -->
                     <sup v-if="dayOffset(f.depart_time, f.arrive_time)" class="danger-text">
                       +{{ dayOffset(f.depart_time, f.arrive_time) }}
                     </sup>
@@ -364,7 +312,6 @@ function select(f) {
               </div>
 
               <div class="buy">
-                <!-- 剩余座位少于 10 个时用红色标签提醒（座位数由触发器实时维护） -->
                 <span v-if="f.available_seats < 10" class="chip red">Only {{ plural(f.available_seats, 'seat') }} left</span>
                 <span v-else class="muted small">{{ f.available_seats }} seats left</span>
                 <PriceTag :value="f.price" unit="/ person" size="lg" />
@@ -393,12 +340,10 @@ function select(f) {
 </template>
 
 <style scoped>
-/* 小飞机机头朝右（图标本身朝上，转 90 度） */
 .east {
   transform: rotate(90deg);
 }
 
-/* ---------- 完整搜索框 ---------- */
 .search-box {
   padding: 18px;
   margin-bottom: 20px;
@@ -413,7 +358,6 @@ function select(f) {
   margin: 0;
 }
 
-/* ---------- 热门航线（还没搜索时） ---------- */
 .popular {
   margin-top: 32px;
 }
@@ -440,8 +384,6 @@ function select(f) {
   flex-direction: column;
 }
 
-/* ---------- 低价日历：7 格一排，窄屏时可以左右滑 ---------- */
-/* position: relative：让每一格的 offsetLeft 从日历的左边算起（自动滚到选中那天时要用） */
 .calendar {
   position: relative;
   display: grid;
@@ -487,12 +429,10 @@ function select(f) {
 .cal-day:disabled .cal-price {
   color: var(--tg-text-light);
 }
-/* 当前选中的那天：主色描边 + 浅蓝底 */
 .cal-day.active {
   border-color: var(--tg-primary);
   background: var(--tg-primary-soft);
 }
-/* 最便宜的那天：价格变绿，右上角一个「Lowest」小标签 */
 .cal-day.cheapest .cal-price {
   color: var(--tg-success);
 }
@@ -508,14 +448,12 @@ function select(f) {
   font-weight: 700;
 }
 
-/* ---------- 左右两栏：左边筛选固定 260px，右边结果占满剩余宽度 ---------- */
 .layout {
   display: grid;
   grid-template-columns: 260px 1fr;
   gap: 20px;
   align-items: start;
 }
-/* 起飞时段：2×2 的方块 */
 .slots {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -547,7 +485,6 @@ function select(f) {
   color: var(--tg-primary);
 }
 
-/* ---------- 结果卡片 ---------- */
 .results {
   min-height: 200px;
 }
@@ -600,7 +537,6 @@ function select(f) {
   align-items: center;
   gap: 4px;
 }
-/* 航线：两头的空心圆点、中间的线、正中一架朝右的小飞机 */
 .track {
   width: 100%;
   display: flex;
@@ -610,7 +546,7 @@ function select(f) {
 .bar {
   flex: 1;
   height: 2px;
-  background: repeating-linear-gradient(90deg, #c7d2e2 0 6px, transparent 6px 10px); /* 虚线 */
+  background: repeating-linear-gradient(90deg, #c7d2e2 0 6px, transparent 6px 10px);
 }
 .dot {
   width: 8px;
@@ -639,7 +575,6 @@ function select(f) {
   padding: 8px 0;
 }
 
-/* ---------- 窄屏 ---------- */
 @media (max-width: 900px) {
   .layout {
     grid-template-columns: 1fr;

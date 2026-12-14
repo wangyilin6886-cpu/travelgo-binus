@@ -1,10 +1,3 @@
-<!--
-  Profile.vue —— 个人资料（地址 /profile，需要登录）
-  上面是资料卡：圆形头像（名字首字母）、姓名、邮箱、账号类型，右边一个去「我的订单」的按钮；
-  下面两张卡片并排：
-    1. 基本资料：修改姓名和电话（邮箱是登录名，只显示不能改）；保存后导航栏上的名字也跟着变；
-    2. 修改密码：先输入旧密码，再输两遍新密码（8–64 位）。
--->
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -17,7 +10,6 @@ import { initials } from '@/utils/format'
 const router = useRouter()
 const auth = useAuthStore()
 
-// ---------- 基本资料 ----------
 const profileRef = ref()
 const profile = reactive({ email: '', full_name: '', phone: '' })
 const savingProfile = ref(false)
@@ -30,7 +22,6 @@ const profileRules = {
   phone: [{ max: 20, message: 'Phone number is too long', trigger: 'blur' }],
 }
 
-// 把用户信息填进表单
 function fill(user) {
   profile.email = user?.email || ''
   profile.full_name = user?.full_name || ''
@@ -38,13 +29,12 @@ function fill(user) {
 }
 
 onMounted(async () => {
-  fill(auth.user) // 先用本地保存的信息填上，页面马上有内容
+  fill(auth.user)
   try {
-    const me = await getMe() // 再从后端取最新的
+    const me = await getMe()
     auth.setUser(me)
     fill(me)
   } catch {
-    // 取不到就继续用本地的
   }
 })
 
@@ -57,16 +47,14 @@ async function saveProfile() {
   savingProfile.value = true
   try {
     const user = await updateProfile({ full_name: profile.full_name.trim(), phone: profile.phone || null })
-    auth.setUser(user) // 更新登录状态里的用户信息，导航栏的名字跟着变
+    auth.setUser(user)
     ElMessage.success('Profile saved')
   } catch {
-    // http.js 已提示
   } finally {
     savingProfile.value = false
   }
 }
 
-// ---------- 修改密码 ----------
 const passwordRef = ref()
 const password = reactive({ old: '', new: '', confirm: '' })
 const savingPassword = ref(false)
@@ -80,7 +68,6 @@ const passwordRules = {
   confirm: [
     { required: true, message: 'Please enter the new password again', trigger: 'blur' },
     {
-      // 自定义校验：两次新密码要一样
       validator: (rule, value, callback) =>
         value === password.new ? callback() : callback(new Error('The two passwords do not match')),
       trigger: 'blur',
@@ -98,9 +85,8 @@ async function savePassword() {
   try {
     await changePassword(password.old, password.new)
     ElMessage.success('Password changed')
-    passwordRef.value.resetFields() // 清空三个输入框
+    passwordRef.value.resetFields()
   } catch {
-    // 旧密码不对（后端返回 400），http.js 已提示
   } finally {
     savingPassword.value = false
   }
@@ -109,7 +95,6 @@ async function savePassword() {
 
 <template>
   <div class="page narrow">
-    <!-- 资料卡 -->
     <section class="hero-card surface">
       <span class="avatar">{{ initials(auth.user?.full_name) }}</span>
       <div class="who">
@@ -160,7 +145,6 @@ async function savePassword() {
 .narrow {
   max-width: 960px;
 }
-/* 资料卡：左边大头像，中间名字和邮箱，右边按钮；背景一点浅蓝渐变 */
 .hero-card {
   display: flex;
   align-items: center;
@@ -198,7 +182,6 @@ async function savePassword() {
 .role {
   margin-top: 6px;
 }
-/* 两张卡片并排，窄屏时上下排 */
 .cards {
   display: grid;
   grid-template-columns: 1fr 1fr;

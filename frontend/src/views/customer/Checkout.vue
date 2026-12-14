@@ -1,15 +1,3 @@
-<!--
-  Checkout.vue —— 结账与付款（地址 /checkout，需要登录）
-  评分要求的「交易流程」界面。左边分三步，右边是一直可见的行程摘要（滚动时贴在顶部）：
-    第 1 步 Review trip：确认购物车里的机票、酒店、套餐，可以删除；
-    第 2 步 Travelers：填每位旅客的姓名、护照号、出生日期（旅客人数 = 购物车的人数）；
-    第 3 步 Payment：选付款方式（三张可点选的卡片，组件 PaymentMethods），演示用的「模拟付款失败」开关，点 Pay。
-  第一次点 Pay 时：先调 createBooking 下单（后端在一个事务里插入订单，触发器检查座位和房间），
-    下单成功就清空购物车，再调 payBooking 付款；
-  付款失败时订单仍是 pending，留在本页可以换个方式再付（不会重复下单），
-    这时显示 30 分钟付款倒计时（对应数据库事件 ev_cancel_unpaid_bookings）；
-  付款成功跳到订单详情；下单返回 409（例如座位刚被别人订完）时，http.js 弹出原因，客户留在本页。
--->
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -28,11 +16,9 @@ const router = useRouter()
 const cart = useCartStore()
 const auth = useAuthStore()
 
-// 当前在第几步：0 确认行程、1 填旅客、2 付款
 const step = ref(0)
 const STEPS = ['Review trip', 'Travelers', 'Payment']
 
-// 旅客表单的数据：travelers 数组的长度 = 购物车人数；第 1 位旅客的姓名默认填登录用户的名字
 const travelerModel = reactive({
   travelers: Array.from({ length: cart.people || 1 }, (_, i) => ({
     full_name: i === 0 ? auth.user?.full_name || '' : '',
@@ -40,24 +26,18 @@ const travelerModel = reactive({
     date_of_birth: '',
   })),
 })
-const travelersForm = ref()   // 指向旅客表单，用来校验
+const travelersForm = ref()
 
-// 付款选项
 const payment = reactive({ method: 'card', simulateFailure: false })
 const paying = ref(false)
 
-// 已经创建的订单（第一次点 Pay 之后才有）；有了它，再点 Pay 就只付款、不再下单
 const booking = ref(null)
 
-// 下单成功后购物车会被清空，但右边的摘要还要继续显示行程，
-// 所以清空之前先把购物车复制一份「快照」存在这里
 const snapshot = ref(null)
-// 摘要显示的数据：有快照就用快照，没有就用购物车本身
 const trip = computed(
   () => snapshot.value || { people: cart.people, flights: cart.flights, hotels: cart.hotels, packages: cart.packages },
 )
 
-// 摘要里的每一项，三种产品统一成 { key, icon, title, sub, amount } 的样子，模板里用一个 v-for 就能显示
 const summaryItems = computed(() => [
   ...trip.value.flights.map((f) => ({
     key: `f${f.flight_id}`,
@@ -81,13 +61,10 @@ const summaryItems = computed(() => [
     amount: p.price * trip.value.people,
   })),
 ])
-// 预估总价：各项相加。真正的价格以后端下单时算出来的为准
 const estimate = computed(() => summaryItems.value.reduce((sum, x) => sum + x.amount, 0))
 
-// 购物车空了、又还没有下单 → 显示空状态
 const isEmpty = computed(() => cart.count === 0 && !booking.value)
 
-// 旅客表单每个字段的校验规则
 const rules = {
   full_name: [
     { required: true, message: 'Required', trigger: 'blur' },
@@ -100,7 +77,6 @@ const rules = {
   date_of_birth: [{ required: true, message: 'Required', trigger: 'change' }],
 }
 
-// 第 2 步 → 第 3 步：校验旅客信息，并检查护照号没有重复
 async function travelersNext() {
   try {
     await travelersForm.value.validate()
@@ -115,11 +91,9 @@ async function travelersNext() {
   step.value = 2
 }
 
-// 点 Pay
 async function pay() {
   paying.value = true
   try {
-    // 还没下单就先下单：travelers 去掉首尾空格、护照号转大写，再连同购物车内容一起发给后端
     if (!booking.value) {
       const list = travelerModel.travelers.map((t) => ({
         full_name: t.full_name.trim(),
@@ -127,11 +101,9 @@ async function pay() {
         date_of_birth: t.date_of_birth,
       }))
       booking.value = await createBooking(cart.toRequest(list))
-      // 先拍快照再清空：JSON 转一圈得到一份完全独立的拷贝，之后清空购物车不会影响它
       snapshot.value = JSON.parse(JSON.stringify(trip.value))
-      cart.clear() // 订单已经建好，购物车里的东西都在订单里了
+      cart.clear()
     }
-    // 付款：result 是演示用的模拟结果
     const result = await payBooking(booking.value.booking_id, payment.method, payment.simulateFailure ? 'failed' : 'success')
     booking.value = result
     if (result.status === 'confirmed') {
@@ -141,7 +113,6 @@ async function pay() {
       ElMessage.error('Payment failed. Your booking is saved; you can try again.')
     }
   } catch {
-    // 下单或付款出错（座位不够、订单超时被取消等），http.js 已经弹出原因
   } finally {
     paying.value = false
   }
@@ -153,7 +124,6 @@ async function pay() {
     <h1 class="page-title">Checkout</h1>
     <p class="page-sub">Review your trip, add traveler details and pay once for everything.</p>
 
-    <!-- 购物车是空的 -->
     <div v-if="isEmpty" class="surface empty-box">
       <el-empty description="Your trip is empty. Add a flight, a hotel or a tour package to get started.">
         <el-button type="primary" round @click="router.push('/flights')">Find flights</el-button>
@@ -163,7 +133,6 @@ async function pay() {
     </div>
 
     <template v-else>
-      <!-- 步骤条：做完的打勾，当前这步主色，后面的灰色；步骤之间的连线由 CSS 画 -->
       <ol class="steps">
         <li v-for="(s, i) in STEPS" :key="s" :class="{ done: step > i, current: step === i }">
           <span class="step-no">
@@ -176,7 +145,6 @@ async function pay() {
 
       <div class="layout">
         <div class="main">
-          <!-- ========== 第 1 步：确认行程 ========== -->
           <section v-if="step === 0" class="card surface">
             <h3>Your trip</h3>
             <p class="muted">Everything below is booked for <strong>{{ plural(cart.people, 'traveler') }}</strong>.</p>
@@ -199,7 +167,6 @@ async function pay() {
               <div class="item-main">
                 <strong>{{ h.hotel_name }} · {{ h.room_name }} × {{ h.num_rooms }}</strong>
                 <div class="muted">{{ formatDate(h.check_in) }} – {{ formatDate(h.check_out) }} ({{ plural(h.nights, 'night') }})</div>
-                <!-- 房间住不下全部旅客时提醒（后端也会检查并拒绝） -->
                 <div v-if="h.capacity * h.num_rooms < cart.people" class="danger-text small">
                   These rooms sleep {{ h.capacity * h.num_rooms }}, but your trip has {{ cart.people }} travelers
                 </div>
@@ -230,11 +197,9 @@ async function pay() {
             </div>
           </section>
 
-          <!-- ========== 第 2 步：填旅客 ========== -->
           <section v-if="step === 1" class="card surface">
             <h3>Traveler details</h3>
             <p class="muted">Enter the details exactly as they appear on each passport.</p>
-            <!-- 一个 el-form 包住所有旅客；每个字段的 prop 写成「travelers.下标.字段名」，校验规则用 :rules 单独给 -->
             <el-form ref="travelersForm" :model="travelerModel" label-position="top">
               <div v-for="(t, i) in travelerModel.travelers" :key="i" class="traveler">
                 <div class="traveler-head">
@@ -269,26 +234,20 @@ async function pay() {
             </div>
           </section>
 
-          <!-- ========== 第 3 步：付款 ========== -->
           <section v-if="step === 2" class="card surface">
             <h3>Payment</h3>
-            <!-- 已经下单（付款失败过）：显示倒计时；还没下单：说明点 Pay 时才建订单 -->
             <PayCountdown v-if="booking" :created-at="booking.created_at" class="countdown" />
             <p v-else class="muted">Your booking is created when you click Pay. Unpaid bookings are cancelled after 30 minutes.</p>
 
-            <!-- 付款方式：三张卡片，点哪张选哪张（选中的主色描边） -->
             <PaymentMethods v-model="payment.method" class="methods" />
 
             <div class="simulate">
-              <!-- 演示用：打开后这次付款会被当成失败 -->
               <el-switch v-model="payment.simulateFailure" />
               <span>Simulate a failed payment <span class="muted">(demo)</span></span>
             </div>
 
             <div class="actions">
-              <!-- 已经下单后不能再回去改行程和旅客 -->
               <el-button round :disabled="!!booking" @click="step = 1">Back</el-button>
-              <!-- loading 时按钮转圈且不能再点，防止重复下单 -->
               <el-button type="primary" round size="large" :icon="Lock" :loading="paying" @click="pay">
                 Pay {{ money(booking ? booking.total_amount : estimate) }}
               </el-button>
@@ -296,7 +255,6 @@ async function pay() {
           </section>
         </div>
 
-        <!-- ========== 右边：行程摘要 ========== -->
         <aside class="summary surface">
           <div class="summary-head">
             <h3>Trip summary</h3>
@@ -327,7 +285,6 @@ async function pay() {
   padding: 8px 0;
 }
 
-/* ---------- 步骤条 ---------- */
 .steps {
   list-style: none;
   margin: 0 0 20px;
@@ -346,7 +303,6 @@ async function pay() {
 .steps li:last-child {
   flex: 0 0 auto;
 }
-/* 每一步后面的连线；做完的那段变成主色 */
 .steps li:not(:last-child)::after {
   content: '';
   flex: 1;
@@ -385,7 +341,6 @@ async function pay() {
   color: #fff;
 }
 
-/* ---------- 两栏 ---------- */
 .layout {
   display: grid;
   grid-template-columns: 1fr 340px;
@@ -403,7 +358,6 @@ async function pay() {
   font-size: 18px;
 }
 
-/* 第 1 步的每一项 */
 .item {
   display: flex;
   align-items: center;
@@ -428,7 +382,6 @@ async function pay() {
   margin-top: 22px;
 }
 
-/* 第 2 步的每位旅客 */
 .traveler {
   padding: 16px 0 4px;
   border-bottom: 1px solid var(--tg-border);
@@ -451,14 +404,12 @@ async function pay() {
   align-items: center;
   justify-content: center;
 }
-/* 每位旅客三个字段排成一行，窄屏时自动换行 */
 .traveler-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 0 16px;
 }
 
-/* 第 3 步 */
 .countdown {
   margin: 12px 0 4px;
 }
@@ -472,7 +423,6 @@ async function pay() {
   margin-top: 20px;
 }
 
-/* ---------- 行程摘要 ---------- */
 .summary {
   position: sticky;
   top: calc(var(--tg-header-height) + 16px);
@@ -528,10 +478,10 @@ async function pay() {
   }
   .summary {
     position: static;
-    order: -1; /* 窄屏时摘要排到最上面 */
+    order: -1;
   }
   .step-label {
-    display: none; /* 窄屏只留圆圈 */
+    display: none;
   }
 }
 </style>

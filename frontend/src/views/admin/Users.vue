@@ -1,9 +1,3 @@
-<!--
-  Users.vue —— 用户管理（地址 /admin/users）
-  按姓名或邮箱搜索；表格列出姓名、邮箱、电话、角色、订单数、注册日期、启用开关，分页；
-  停用后这个账号不能登录。不能停用自己：自己那一行的开关是灰的（后端也会拦）。
-  点姓名进入用户详情和订单历史（/admin/users/:id）。
--->
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -74,7 +68,6 @@ function search() {
       </el-table-column>
       <el-table-column label="Active" width="90" align="center">
         <template #default="{ row }">
-          <!-- 自己那一行禁用开关 -->
           <el-switch
             v-model="row.is_active"
             :disabled="row.user_id === auth.user?.user_id"

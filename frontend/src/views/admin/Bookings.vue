@@ -1,8 +1,3 @@
-<!--
-  Bookings.vue —— 订单管理（地址 /admin/bookings）
-  按状态、下单日期范围、关键字（订单号或客户名）筛选；表格列出订单，分页；
-  点击一行进入订单详情（/admin/bookings/:id）；Export CSV 按当前筛选条件导出全部符合的订单。
--->
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -20,10 +15,8 @@ const size = 20
 const loading = ref(false)
 const exporting = ref(false)
 
-// 筛选条件；dates 是日期范围选择器的值 [开始, 结束]
 const filters = reactive({ status: null, dates: [], q: '' })
 
-// 把筛选条件转成接口参数（导出和列表共用）；没填的不传
 function params() {
   return {
     status: filters.status || undefined,

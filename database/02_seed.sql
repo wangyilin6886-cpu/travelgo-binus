@@ -1,51 +1,16 @@
--- =====================================================================
--- 02_seed.sql —— TravelGo 测试数据
---
--- 作用：往 01_schema.sql 建好的空表里导入一套完整、前后一致的测试数据，
---       页面开发、接口测试、报表和演示都用它。
--- 执行时机：在 01_schema.sql 之后、04_triggers.sql 之前。
---   必须在触发器之前导入：触发器会拒绝已经起飞的航班、已经过去的入住日期，
---   而测试数据里有大量历史订单，有触发器时就插不进去了。
--- 必须在刚建好的空库上跑：下面写死了各表的编号（id），外键都按这些编号互相引用。
---   如果库里已经有数据，自增编号对不上，就会插错或报错。重跑 init_all.sql 即可。
---
--- 时间线按演示日 2026-12-15 设计：
---   历史：2026 年 1–11 月每月都有订单，报表才有 12 个月的数据；
---         completed（已完成）订单的行程都在 10 月 15 日前结束。
---   近期：10 月下旬到 11 月的航班和套餐出发日期，开发期间还能订。
---   未来：12 月 16 日以后的航班和出发日期，演示当天能订。
---   不放 pending（待付款）订单：建好 06_events.sql 后，超过 30 分钟没付款的订单会被事件自动取消。
---
--- 为了金额前后一致，下面这些数都不手写，而是让数据库按价格算：
---   明细的 subtotal（小计）、订单的 total_amount（总额）、付款的 amount（金额）。
---   剩余座位和剩余名额也不手写，脚本最后按订单统一重算。
---
--- 数据量：用户 16、目的地 10、航空公司 6、航班 40、酒店 12、房型 30、套餐 8、出发日期 24、
---         旅客 24、订单 40（24 completed、8 confirmed、8 cancelled）、付款 41、评价 9。
--- 图片：目的地、酒店、套餐的封面图地址在文件最后一节设置。
--- =====================================================================
 
 USE travelgo;
 
--- Workbench 默认开着「安全更新模式」，不允许没有主键条件的 UPDATE。
--- 脚本最后几条 UPDATE 要改整张表，所以先在当前会话里关掉（只影响这次连接）。
 SET SQL_SAFE_UPDATES = 0;
 
 
--- =====================================================================
--- 用户：1 个管理员 + 15 个客户
--- =====================================================================
 
--- 两个密码的 bcrypt 哈希先存进变量，下面每行直接用变量，不用重复写一长串。
--- 管理员密码 Admin@123，所有客户的密码都是 Customer@123。
 SET @admin_hash    = '$2b$12$wisP.AvF8ybFY8mCmHGJu.K/4tEJcRm9iQrj3MTrdj.E2uYE/.hZe';
 SET @customer_hash = '$2b$12$8E46RA.5tFE48PmAuIP.u.IUfnhxGYIQ96m6F9slw7tW9ncm99KEK';
 
--- 每行依次是：编号、邮箱、密码哈希、姓名、电话、角色、是否启用、注册时间。
--- 注册时间都早于这个用户的第一个订单。
 INSERT INTO users (user_id, email, password_hash, full_name, phone, role, is_active, created_at) VALUES
-  ( 1, 'admin@travelgo.com',  @admin_hash,    'TravelGo Admin',  NULL,           'admin',    TRUE,  '2025-12-01 09:00:00'),  -- 管理员账号
-  ( 2, 'andi@example.com',    @customer_hash, 'Andi Wijaya',     '081234567890', 'customer', TRUE,  '2025-12-15 10:00:00'),  -- 开发和演示用的客户账号
+  ( 1, 'admin@travelgo.com',  @admin_hash,    'TravelGo Admin',  NULL,           'admin',    TRUE,  '2025-12-01 09:00:00'),
+  ( 2, 'andi@example.com',    @customer_hash, 'Andi Wijaya',     '081234567890', 'customer', TRUE,  '2025-12-15 10:00:00'),
   ( 3, 'siti@example.com',    @customer_hash, 'Siti Rahmawati',  '081298765432', 'customer', TRUE,  '2026-01-05 19:20:00'),
   ( 4, 'budi@example.com',    @customer_hash, 'Budi Santoso',    '081311223344', 'customer', TRUE,  '2026-01-20 08:45:00'),
   ( 5, 'agus@example.com',    @customer_hash, 'Agus Pratama',    '081355667788', 'customer', TRUE,  '2026-02-01 12:10:00'),
@@ -59,117 +24,284 @@ INSERT INTO users (user_id, email, password_hash, full_name, phone, role, is_act
   (13, 'yusuf@example.com',   @customer_hash, 'Yusuf Halim',     '082356565656', 'customer', TRUE,  '2026-04-20 13:30:00'),
   (14, 'kevin@example.com',   @customer_hash, 'Kevin Tan',       '081987654321', 'customer', TRUE,  '2026-02-25 18:00:00'),
   (15, 'meiling@example.com', @customer_hash, 'Mei Ling Chen',   '081876543210', 'customer', TRUE,  '2026-05-10 07:50:00'),
-  (16, 'arif@example.com',    @customer_hash, 'Arif Setiawan',   '081765432109', 'customer', FALSE, '2026-06-01 15:25:00');  -- 已停用、没有订单：测试停用后不能登录
--- 注意：接口测试会注册 dewi@example.com，所以这里不能有这个邮箱。
+  (16, 'arif@example.com',    @customer_hash, 'Arif Setiawan',   '081765432109', 'customer', FALSE, '2026-06-01 15:25:00'),
+  (17, 'dewi@example.com',    @customer_hash, 'Dewi Lestari',    '081233445566', 'customer', TRUE,  '2026-02-20 09:30:00'),
+  (18, 'bayu@example.com',    @customer_hash, 'Bayu Saputra',    '085611223344', 'customer', TRUE,  '2026-03-15 18:10:00'),
+  (19, 'rina@example.com',    @customer_hash, 'Rina Marlina',    '081377889900', 'customer', TRUE,  '2026-04-02 07:55:00'),
+  (20, 'teguh@example.com',   @customer_hash, 'Teguh Wibowo',    '082145678901', 'customer', TRUE,  '2026-04-25 12:40:00'),
+  (21, 'nurul@example.com',   @customer_hash, 'Nurul Aini',      '087734567812', 'customer', TRUE,  '2026-05-20 20:05:00'),
+  (22, 'daniel@example.com',  @customer_hash, 'Daniel Siregar',  '081290817263', 'customer', TRUE,  '2026-02-10 10:20:00'),
+  (23, 'citra@example.com',   @customer_hash, 'Citra Ayu',       '089612345670', 'customer', TRUE,  '2026-06-15 16:30:00'),
+  (24, 'hiroshi@example.com', @customer_hash, 'Hiroshi Sato',    '081398765401', 'customer', TRUE,  '2026-03-01 08:00:00'),
+  (25, 'sarah@example.com',   @customer_hash, 'Sarah Johnson',   '081255667700', 'customer', TRUE,  '2026-07-01 13:45:00'),
+  (26, 'rudi@example.com',    @customer_hash, 'Rudi Hartono',    '081187654320', 'customer', TRUE,  '2026-07-20 09:15:00'),
+  (27, 'fitri@example.com',   @customer_hash, 'Fitri Handayani', '085799887766', 'customer', TRUE,  '2026-08-10 19:50:00'),
+  (28, 'weijie@example.com',  @customer_hash, 'Wei Jie Lim',     '081312312312', 'customer', TRUE,  '2026-08-25 21:00:00'),
+  (29, 'anisa@example.com',   @customer_hash, 'Anisa Rahma',     '082211335577', 'customer', TRUE,  '2026-09-05 11:35:00'),
+  (30, 'bagus@example.com',   @customer_hash, 'Bagus Wirawan',   '081944668800', 'customer', TRUE,  '2026-09-12 14:20:00');
 
 
--- =====================================================================
--- 目的地 10 个、航空公司 6 家
--- =====================================================================
 
--- 每行依次是：编号、城市、国家、机场代码、介绍。图片地址不填（NULL），前端显示占位图。
--- 编号 1 = 雅加达、2 = 东京，和开发文档里的请求示例一致（origin_id=1&dest_id=2 就是雅加达飞东京）。
 INSERT INTO destinations (destination_id, city, country, airport_code, description) VALUES
   ( 1, 'Jakarta',      'Indonesia',   'CGK', 'The capital of Indonesia: Kota Tua, the National Monument and endless street food.'),
   ( 2, 'Tokyo',        'Japan',       'NRT', 'Neon streets, quiet temples and the best train system in the world.'),
   ( 3, 'Bali',         'Indonesia',   'DPS', 'Beaches, rice terraces and Hindu temples on the Island of the Gods.'),
   ( 4, 'Yogyakarta',   'Indonesia',   'YIA', 'Gateway to Borobudur and Prambanan, and the heart of Javanese culture.'),
-  ( 5, 'Surabaya',     'Indonesia',   'SUB', 'The busy port city of East Java, famous for its heroes and its food.'),   -- 有航班和酒店在用，报告 Q11 用它演示「删除被拒」
+  ( 5, 'Surabaya',     'Indonesia',   'SUB', 'The busy port city of East Java, famous for its heroes and its food.'),
   ( 6, 'Singapore',    'Singapore',   'SIN', 'A garden city with world-class food, shopping and attractions.'),
   ( 7, 'Kuala Lumpur', 'Malaysia',    'KUL', 'Twin towers, colonial buildings and great Malaysian food.'),
   ( 8, 'Bangkok',      'Thailand',    'BKK', 'Golden temples, floating markets and famous street food.'),
   ( 9, 'Seoul',        'South Korea', 'ICN', 'Royal palaces, K-culture and four distinct seasons.'),
-  (10, 'Sydney',       'Australia',   'SYD', 'The Opera House, the Harbour Bridge and beautiful beaches.');
+  (10, 'Sydney',       'Australia',   'SYD', 'The Opera House, the Harbour Bridge and beautiful beaches.'),
+  (11, 'Lombok',       'Indonesia',   'LOP', 'Quiet beaches, the Gili Islands and Mount Rinjani, just east of Bali.'),
+  (12, 'Osaka',        'Japan',       'KIX', 'Street food in Dotonbori, Osaka Castle and an easy train ride to Kyoto.'),
+  (13, 'Hong Kong',    'China',       'HKG', 'A harbour skyline, dim sum and the view from Victoria Peak.'),
+  (14, 'Labuan Bajo',  'Indonesia',   'LBJ', 'Gateway to Komodo National Park, pink beaches and island hopping.');
 
--- 每行依次是：编号、全称、二字码。
 INSERT INTO airlines (airline_id, name, code) VALUES
   (1, 'Garuda Indonesia',   'GA'),
   (2, 'Lion Air',           'JT'),
   (3, 'Indonesia AirAsia',  'QZ'),
   (4, 'Singapore Airlines', 'SQ'),
   (5, 'Japan Airlines',     'JL'),
-  (6, 'Korean Air',         'KE');
+  (6, 'Korean Air',         'KE'),
+  (7, 'Cathay Pacific',     'CX'),
+  (8, 'Batik Air',          'ID'),
+  (9, 'Citilink',           'QG'),
+  (10, 'Thai Airways',      'TG'),
+  (11, 'Malaysia Airlines', 'MH'),
+  (12, 'Qantas',            'QF');
 
 
--- =====================================================================
--- 航班 40 班：1–20 是历史航班（2026 年 1–11 月），21–40 在 12 月 16 日以后
--- =====================================================================
 
--- 每行依次是：编号、航空公司、航班号、出发城市、到达城市、起飞时间、到达时间、每人票价、总座位数。
--- 时间一律是雅加达时间 WIB。例如东京当地 17:30 到达，存成 15:30（东京比雅加达快 2 小时）。
--- 座位数故意设得比真飞机小，航班满座率报表才看得出差别。
--- 23、29 两班只有 4 个座位，用来演示超卖保护（5 人订 4 座被拒）。
--- available_seats（剩余座位）这里不写，先用默认值 0，脚本最后按订单重算。
 INSERT INTO flights (flight_id, airline_id, flight_no, origin_id, dest_id, depart_time, arrive_time, price, total_seats) VALUES
-  -- 历史航班（2026 年 1–11 月）
-  ( 1, 1, 'GA874',  1,  2, '2026-01-08 08:00', '2026-01-08 15:30', 6500000, 36),  -- 雅加达 → 东京
-  ( 2, 1, 'GA875',  2,  1, '2026-01-15 09:30', '2026-01-15 17:15', 6300000, 36),  -- 东京 → 雅加达
-  ( 3, 3, 'QZ7510', 1,  3, '2026-02-12 06:00', '2026-02-12 07:50', 1050000, 24),  -- 雅加达 → 巴厘岛
-  ( 4, 3, 'QZ7511', 3,  1, '2026-02-16 08:30', '2026-02-16 10:20', 1000000, 24),  -- 巴厘岛 → 雅加达
-  ( 5, 4, 'SQ957',  1,  6, '2026-03-05 08:45', '2026-03-05 10:30', 2300000, 30),  -- 雅加达 → 新加坡
-  ( 6, 2, 'JT562',  1,  4, '2026-03-20 07:00', '2026-03-20 08:10',  750000, 24),  -- 雅加达 → 日惹
-  ( 7, 6, 'KE628',  1,  9, '2026-04-02 22:50', '2026-04-03 05:50', 6800000, 36),  -- 雅加达 → 首尔，夜航，第二天到
-  ( 8, 6, 'KE627',  9,  1, '2026-04-08 13:00', '2026-04-08 20:00', 6600000, 36),  -- 首尔 → 雅加达
-  ( 9, 1, 'GA410',  1,  3, '2026-04-24 09:00', '2026-04-24 10:50', 1450000, 30),  -- 雅加达 → 巴厘岛
-  (10, 5, 'JL726',  1,  2, '2026-05-14 06:30', '2026-05-14 14:15', 7200000, 36),  -- 雅加达 → 东京
-  (11, 5, 'JL725',  2,  1, '2026-05-20 10:15', '2026-05-20 18:00', 7000000, 36),  -- 东京 → 雅加达
-  (12, 1, 'GA866',  1,  8, '2026-06-18 08:40', '2026-06-18 12:00', 3400000, 30),  -- 雅加达 → 曼谷
-  (13, 2, 'JT690',  1,  5, '2026-06-26 07:30', '2026-06-26 09:00',  820000, 24),  -- 雅加达 → 泗水
-  (14, 3, 'QZ7510', 1,  3, '2026-07-02 06:00', '2026-07-02 07:50', 1050000, 24),  -- 雅加达 → 巴厘岛
-  (15, 3, 'QZ7511', 3,  1, '2026-07-08 08:30', '2026-07-08 10:20', 1000000, 24),  -- 巴厘岛 → 雅加达
-  (16, 1, 'GA712',  1, 10, '2026-08-06 21:00', '2026-08-07 04:40', 7800000, 36),  -- 雅加达 → 悉尼，夜航，第二天到
-  (17, 3, 'QZ200',  1,  7, '2026-08-20 07:15', '2026-08-20 09:20', 1200000, 24),  -- 雅加达 → 吉隆坡
-  (18, 1, 'GA874',  1,  2, '2026-09-10 08:00', '2026-09-10 15:30', 6500000, 36),  -- 雅加达 → 东京
-  (19, 1, 'GA410',  1,  3, '2026-10-22 09:00', '2026-10-22 10:50', 1450000, 30),  -- 雅加达 → 巴厘岛（开发期间还能订）
-  (20, 1, 'GA874',  1,  2, '2026-11-05 08:00', '2026-11-05 15:30', 6500000, 36),  -- 雅加达 → 东京；开发文档里搜索和下单示例用的就是这一班
-  -- 未来航班（2026-12-16 以后，演示当天能订）
-  (21, 1, 'GA874',  1,  2, '2026-12-17 08:00', '2026-12-17 15:30', 6500000, 36),  -- 雅加达 → 东京；和 22 同一天，演示按航司筛选、按价格排序
-  (22, 5, 'JL726',  1,  2, '2026-12-17 06:30', '2026-12-17 14:15', 7200000, 36),  -- 雅加达 → 东京
-  (23, 3, 'QZ7510', 1,  3, '2026-12-18 06:00', '2026-12-18 07:50', 1050000,  4),  -- 雅加达 → 巴厘岛；只有 4 座
-  (24, 1, 'GA410',  1,  3, '2026-12-18 09:00', '2026-12-18 10:50', 1450000, 30),  -- 雅加达 → 巴厘岛
-  (25, 4, 'SQ957',  1,  6, '2026-12-19 08:45', '2026-12-19 10:30', 2300000, 30),  -- 雅加达 → 新加坡
-  (26, 6, 'KE628',  1,  9, '2026-12-19 22:50', '2026-12-20 05:50', 6800000, 36),  -- 雅加达 → 首尔，夜航
-  (27, 1, 'GA866',  1,  8, '2026-12-20 08:40', '2026-12-20 12:00', 3400000, 30),  -- 雅加达 → 曼谷
-  (28, 2, 'JT562',  1,  4, '2026-12-20 07:00', '2026-12-20 08:10',  750000, 24),  -- 雅加达 → 日惹
-  (29, 1, 'GA874',  1,  2, '2026-12-21 08:00', '2026-12-21 15:30', 6500000,  4),  -- 雅加达 → 东京；只有 4 座
-  (30, 2, 'JT690',  1,  5, '2026-12-22 07:30', '2026-12-22 09:00',  820000, 24),  -- 雅加达 → 泗水
-  (31, 3, 'QZ200',  1,  7, '2026-12-22 07:15', '2026-12-22 09:20', 1200000, 24),  -- 雅加达 → 吉隆坡
-  (32, 1, 'GA712',  1, 10, '2026-12-23 21:00', '2026-12-24 04:40', 7800000, 36),  -- 雅加达 → 悉尼，夜航
-  (33, 1, 'GA875',  2,  1, '2026-12-24 09:30', '2026-12-24 17:15', 6300000, 36),  -- 东京 → 雅加达
-  (34, 5, 'JL725',  2,  1, '2026-12-24 10:15', '2026-12-24 18:00', 7000000, 36),  -- 东京 → 雅加达
-  (35, 3, 'QZ7511', 3,  1, '2026-12-24 08:30', '2026-12-24 10:20', 1000000, 24),  -- 巴厘岛 → 雅加达
-  (36, 6, 'KE627',  9,  1, '2026-12-27 13:00', '2026-12-27 20:00', 6600000, 36),  -- 首尔 → 雅加达
-  (37, 4, 'SQ958',  6,  1, '2026-12-27 11:30', '2026-12-27 13:15', 2250000, 30),  -- 新加坡 → 雅加达
-  (38, 1, 'GA411',  3,  1, '2026-12-28 13:00', '2026-12-28 14:50', 1400000, 30),  -- 巴厘岛 → 雅加达
-  (39, 1, 'GA713', 10,  1, '2026-12-30 07:00', '2026-12-30 15:15', 7600000, 36),  -- 悉尼 → 雅加达
-  (40, 1, 'GA875',  2,  1, '2027-01-03 09:30', '2027-01-03 17:15', 6300000, 36);  -- 东京 → 雅加达
+  ( 1, 1, 'GA874',  1,  2, '2026-01-08 08:00', '2026-01-08 15:30', 6500000, 36),
+  ( 2, 1, 'GA875',  2,  1, '2026-01-15 09:30', '2026-01-15 17:15', 6300000, 36),
+  ( 3, 3, 'QZ7510', 1,  3, '2026-02-12 06:00', '2026-02-12 07:50', 1050000, 24),
+  ( 4, 3, 'QZ7511', 3,  1, '2026-02-16 08:30', '2026-02-16 10:20', 1000000, 24),
+  ( 5, 4, 'SQ957',  1,  6, '2026-03-05 08:45', '2026-03-05 10:30', 2300000, 30),
+  ( 6, 2, 'JT562',  1,  4, '2026-03-20 07:00', '2026-03-20 08:10',  750000, 24),
+  ( 7, 6, 'KE628',  1,  9, '2026-04-02 22:50', '2026-04-03 05:50', 6800000, 36),
+  ( 8, 6, 'KE627',  9,  1, '2026-04-08 13:00', '2026-04-08 20:00', 6600000, 36),
+  ( 9, 1, 'GA410',  1,  3, '2026-04-24 09:00', '2026-04-24 10:50', 1450000, 30),
+  (10, 5, 'JL726',  1,  2, '2026-05-14 06:30', '2026-05-14 14:15', 7200000, 36),
+  (11, 5, 'JL725',  2,  1, '2026-05-20 10:15', '2026-05-20 18:00', 7000000, 36),
+  (12, 1, 'GA866',  1,  8, '2026-06-18 08:40', '2026-06-18 12:00', 3400000, 30),
+  (13, 2, 'JT690',  1,  5, '2026-06-26 07:30', '2026-06-26 09:00',  820000, 24),
+  (14, 3, 'QZ7510', 1,  3, '2026-07-02 06:00', '2026-07-02 07:50', 1050000, 24),
+  (15, 3, 'QZ7511', 3,  1, '2026-07-08 08:30', '2026-07-08 10:20', 1000000, 24),
+  (16, 1, 'GA712',  1, 10, '2026-08-06 21:00', '2026-08-07 04:40', 7800000, 36),
+  (17, 3, 'QZ200',  1,  7, '2026-08-20 07:15', '2026-08-20 09:20', 1200000, 24),
+  (18, 1, 'GA874',  1,  2, '2026-09-10 08:00', '2026-09-10 15:30', 6500000, 36),
+  (19, 1, 'GA410',  1,  3, '2026-10-22 09:00', '2026-10-22 10:50', 1450000, 30),
+  (20, 1, 'GA874',  1,  2, '2026-11-05 08:00', '2026-11-05 15:30', 6500000, 36),
+  (21, 1, 'GA874',  1,  2, '2026-12-17 08:00', '2026-12-17 15:30', 6500000, 36),
+  (22, 5, 'JL726',  1,  2, '2026-12-17 06:30', '2026-12-17 14:15', 7200000, 36),
+  (23, 3, 'QZ7510', 1,  3, '2026-12-18 06:00', '2026-12-18 07:50', 1050000,  4),
+  (24, 1, 'GA410',  1,  3, '2026-12-18 09:00', '2026-12-18 10:50', 1450000, 30),
+  (25, 4, 'SQ957',  1,  6, '2026-12-19 08:45', '2026-12-19 10:30', 2300000, 30),
+  (26, 6, 'KE628',  1,  9, '2026-12-19 22:50', '2026-12-20 05:50', 6800000, 36),
+  (27, 1, 'GA866',  1,  8, '2026-12-20 08:40', '2026-12-20 12:00', 3400000, 30),
+  (28, 2, 'JT562',  1,  4, '2026-12-20 07:00', '2026-12-20 08:10',  750000, 24),
+  (29, 1, 'GA874',  1,  2, '2026-12-21 08:00', '2026-12-21 15:30', 6500000,  4),
+  (30, 2, 'JT690',  1,  5, '2026-12-22 07:30', '2026-12-22 09:00',  820000, 24),
+  (31, 3, 'QZ200',  1,  7, '2026-12-22 07:15', '2026-12-22 09:20', 1200000, 24),
+  (32, 1, 'GA712',  1, 10, '2026-12-23 21:00', '2026-12-24 04:40', 7800000, 36),
+  (33, 1, 'GA875',  2,  1, '2026-12-24 09:30', '2026-12-24 17:15', 6300000, 36),
+  (34, 5, 'JL725',  2,  1, '2026-12-24 10:15', '2026-12-24 18:00', 7000000, 36),
+  (35, 3, 'QZ7511', 3,  1, '2026-12-24 08:30', '2026-12-24 10:20', 1000000, 24),
+  (36, 6, 'KE627',  9,  1, '2026-12-27 13:00', '2026-12-27 20:00', 6600000, 36),
+  (37, 4, 'SQ958',  6,  1, '2026-12-27 11:30', '2026-12-27 13:15', 2250000, 30),
+  (38, 1, 'GA411',  3,  1, '2026-12-28 13:00', '2026-12-28 14:50', 1400000, 30),
+  (39, 1, 'GA713', 10,  1, '2026-12-30 07:00', '2026-12-30 15:15', 7600000, 36),
+  (40, 1, 'GA875',  2,  1, '2027-01-03 09:30', '2027-01-03 17:15', 6300000, 36),
+  (41, 8, 'ID6640', 1, 11, '2026-05-13 07:00', '2026-05-13 09:00', 1350000, 40),
+  (42, 8, 'ID6641', 11, 1, '2026-05-18 10:00', '2026-05-18 11:55', 1300000, 40),
+  (43, 1, 'GA888',  1, 12, '2026-03-31 23:00', '2026-04-01 06:20', 6600000, 36),
+  (44, 1, 'GA889', 12,  1, '2026-04-07 10:45', '2026-04-07 18:25', 6500000, 36),
+  (45, 7, 'CX776',  1, 13, '2026-07-15 15:05', '2026-07-15 20:05', 4300000, 40),
+  (46, 7, 'CX777', 13,  1, '2026-07-20 09:10', '2026-07-20 14:10', 4200000, 40),
+  (47, 8, 'ID6870', 1, 14, '2026-08-12 06:20', '2026-08-12 08:40', 1950000, 36),
+  (48, 8, 'ID6871', 14, 1, '2026-08-17 10:00', '2026-08-17 12:20', 1900000, 36),
+  (49, 9, 'QG712',  1,  5, '2026-06-04 08:15', '2026-06-04 09:45',  690000, 48),
+  (50, 9, 'QG713',  5,  1, '2026-06-08 11:00', '2026-06-08 12:30',  680000, 48),
+  (51, 5, 'JL730',  1,  2, '2026-01-21 09:45', '2026-01-21 17:25', 6900000, 36),
+  (52, 5, 'JL731',  2,  1, '2026-01-27 17:20', '2026-01-28 01:10', 6800000, 36),
+  (53, 11, 'MH712', 1,  7, '2026-09-03 08:50', '2026-09-03 10:55', 1350000, 40),
+  (54, 10, 'TG434', 1,  8, '2026-10-15 09:15', '2026-10-15 12:35', 3200000, 40),
+  (55, 12, 'QF42',  1, 10, '2026-11-05 18:10', '2026-11-06 01:20', 7400000, 36),
+  (56, 8, 'ID6510', 1,  3, '2026-10-08 07:30', '2026-10-08 09:20', 1250000, 48);
+
+INSERT INTO flights (airline_id, flight_no, origin_id, dest_id, depart_time, arrive_time, price, total_seats)
+WITH RECURSIVE days AS (
+  SELECT DATE '2026-12-15' AS d
+  UNION ALL
+  SELECT d + INTERVAL 1 DAY FROM days WHERE d < '2027-01-20'
+),
+routes AS (
+  SELECT *
+    FROM (VALUES
+            ROW( 1, 'GA880',   1,  2, '22:40', 460, 6200000, 40, 1, 0),
+            ROW( 1, 'GA881',   2,  1, '11:30', 465, 6100000, 40, 1, 0),
+            ROW( 8, 'ID6510',  1,  3, '07:30', 110, 1250000, 48, 1, 0),
+            ROW( 8, 'ID6511',  3,  1, '10:20', 110, 1200000, 48, 1, 0),
+            ROW( 4, 'SQ963',   1,  6, '15:10', 105, 2450000, 40, 1, 0),
+            ROW( 4, 'SQ964',   6,  1, '18:40', 105, 2400000, 40, 1, 0),
+            ROW(11, 'MH712',   1,  7, '08:50', 125, 1350000, 40, 1, 0),
+            ROW(11, 'MH711',   7,  1, '06:30', 125, 1300000, 40, 1, 0),
+            ROW( 7, 'CX776',   1, 13, '15:05', 300, 4300000, 40, 1, 0),
+            ROW( 7, 'CX777',  13,  1, '09:10', 300, 4200000, 40, 1, 0),
+            ROW(10, 'TG434',   1,  8, '09:15', 200, 3200000, 40, 1, 0),
+            ROW(10, 'TG433',   8,  1, '13:30', 200, 3150000, 40, 1, 0),
+            ROW( 8, 'ID6640',  1, 11, '07:00', 120, 1350000, 40, 1, 0),
+            ROW( 8, 'ID6641', 11,  1, '10:00', 115, 1300000, 40, 1, 0),
+            ROW( 9, 'QG680',   1,  3, '14:00', 110,  950000, 48, 2, 0),
+            ROW( 9, 'QG681',   3,  1, '17:00', 110,  920000, 48, 2, 1),
+            ROW( 8, 'ID6362',  1,  4, '06:10',  75,  780000, 48, 2, 0),
+            ROW( 8, 'ID6363',  4,  1, '08:30',  75,  760000, 48, 2, 1),
+            ROW( 9, 'QG712',   1,  5, '08:15',  90,  690000, 48, 2, 0),
+            ROW( 9, 'QG713',   5,  1, '11:00',  90,  680000, 48, 2, 1),
+            ROW( 5, 'JL730',   1,  2, '09:45', 460, 6900000, 36, 2, 1),
+            ROW( 5, 'JL731',   2,  1, '17:20', 470, 6800000, 36, 2, 0),
+            ROW( 1, 'GA828',   1,  6, '09:55', 110, 2150000, 36, 2, 1),
+            ROW( 1, 'GA829',   6,  1, '13:00', 110, 2100000, 36, 2, 0),
+            ROW( 1, 'GA878',   1,  9, '23:30', 420, 6400000, 36, 2, 0),
+            ROW( 1, 'GA879',   9,  1, '10:40', 430, 6300000, 36, 2, 1),
+            ROW(12, 'QF42',    1, 10, '18:10', 430, 7400000, 36, 2, 0),
+            ROW(12, 'QF41',   10,  1, '09:20', 450, 7300000, 36, 2, 1),
+            ROW( 1, 'GA888',   1, 12, '23:00', 440, 6600000, 36, 2, 0),
+            ROW( 1, 'GA889',  12,  1, '10:45', 460, 6500000, 36, 2, 1),
+            ROW( 8, 'ID6870',  1, 14, '06:20', 140, 1950000, 36, 2, 0),
+            ROW( 8, 'ID6871', 14,  1, '10:00', 140, 1900000, 36, 2, 1),
+            ROW( 9, 'QG640',   3, 14, '11:00',  70, 1100000, 36, 2, 0),
+            ROW( 9, 'QG641',  14,  3, '13:10',  70, 1050000, 36, 2, 1),
+            ROW( 4, 'SQ938',   6,  3, '09:30', 155, 2350000, 40, 2, 0),
+            ROW( 4, 'SQ939',   3,  6, '17:10', 160, 2300000, 40, 2, 1),
+            ROW( 9, 'QG626',   5,  3, '12:30',  60,  750000, 36, 2, 0),
+            ROW( 9, 'QG627',   3,  5, '14:20',  60,  730000, 36, 2, 1)
+         ) AS r (airline_id, flight_no, origin_id, dest_id, dep, minutes, base_price, seats, every_n, start_offset)
+)
+SELECT r.airline_id, r.flight_no, r.origin_id, r.dest_id,
+       TIMESTAMP(d.d, r.dep),
+       TIMESTAMP(d.d, r.dep) + INTERVAL r.minutes MINUTE,
+       ROUND(r.base_price * (1 + IF(DAYOFWEEK(d.d) IN (1, 6, 7), 0.08, 0)
+                               + IF(d.d BETWEEN '2026-12-20' AND '2027-01-03', 0.15, 0)), -4),
+       r.seats
+  FROM days d
+  JOIN routes r ON MOD(DATEDIFF(d.d, '2026-12-15'), r.every_n) = r.start_offset
+ ORDER BY d.d, r.dep, r.flight_no;
+
+INSERT INTO flights (airline_id, flight_no, origin_id, dest_id, depart_time, arrive_time, price, total_seats)
+WITH RECURSIVE days AS (
+  SELECT DATE '2026-12-15' AS d
+  UNION ALL
+  SELECT d + INTERVAL 1 DAY FROM days WHERE d < '2027-01-31'
+),
+airports AS (
+  SELECT *
+    FROM (VALUES
+            ROW( 1,  -6.1256, 106.6559), ROW( 2,  35.7647, 140.3864), ROW( 3,  -8.7482, 115.1675),
+            ROW( 4,  -7.9047, 110.0573), ROW( 5,  -7.3798, 112.7869), ROW( 6,   1.3644, 103.9915),
+            ROW( 7,   2.7456, 101.7099), ROW( 8,  13.6900, 100.7501), ROW( 9,  37.4602, 126.4407),
+            ROW(10, -33.9399, 151.1753), ROW(11,  -8.7573, 116.2767), ROW(12,  34.4320, 135.2304),
+            ROW(13,  22.3080, 113.9185), ROW(14,  -8.4866, 119.8890)
+         ) AS a (destination_id, lat, lon)
+),
+pairs AS (
+  SELECT o.destination_id AS origin_id, d.destination_id AS dest_id,
+         ST_Distance_Sphere(POINT(ao.lon, ao.lat), POINT(ad.lon, ad.lat)) / 1000 AS km,
+         CASE
+           WHEN d.country <> 'Indonesia' OR o.country <> 'Indonesia' THEN
+             CASE IF(d.country <> 'Indonesia', d.country, o.country)
+               WHEN 'Japan' THEN 5 WHEN 'South Korea' THEN 6 WHEN 'Singapore' THEN 4
+               WHEN 'Malaysia' THEN 11 WHEN 'Thailand' THEN 10 WHEN 'Australia' THEN 12 ELSE 7
+             END
+           ELSE ELT(MOD(o.destination_id + d.destination_id, 3) + 1, 8, 9, 2)
+         END AS airline_id
+    FROM destinations o
+    JOIN destinations d ON d.destination_id <> o.destination_id
+    JOIN airports ao ON ao.destination_id = o.destination_id
+    JOIN airports ad ON ad.destination_id = d.destination_id
+)
+SELECT p.airline_id,
+       CONCAT(a.code, 7000 + p.origin_id * 50 + p.dest_id),
+       p.origin_id, p.dest_id,
+       TIMESTAMP(d.d, MAKETIME(6 + MOD(p.origin_id * 7 + p.dest_id * 3, 16), MOD(p.origin_id * 13 + p.dest_id * 7, 4) * 15, 0)),
+       TIMESTAMP(d.d, MAKETIME(6 + MOD(p.origin_id * 7 + p.dest_id * 3, 16), MOD(p.origin_id * 13 + p.dest_id * 7, 4) * 15, 0))
+         + INTERVAL ROUND((35 + p.km / 780 * 60) / 5) * 5 MINUTE,
+       ROUND((450000 + p.km * 950) * (1 + IF(DAYOFWEEK(d.d) IN (1, 6, 7), 0.08, 0)
+                                        + IF(d.d BETWEEN '2026-12-20' AND '2027-01-03', 0.15, 0)), -4),
+       36 + MOD(p.origin_id + p.dest_id, 3) * 6
+  FROM days d
+  CROSS JOIN pairs p
+  JOIN airlines a ON a.airline_id = p.airline_id
+ ORDER BY d.d, p.origin_id, p.dest_id;
 
 
--- =====================================================================
--- 酒店 12 家、房型 30 种
--- =====================================================================
 
--- 每行依次是：编号、所在城市、酒店名、地址、星级、介绍。
 INSERT INTO hotels (hotel_id, destination_id, name, address, star_rating, description) VALUES
-  ( 1,  2, 'Shinjuku Grand Hotel',     'Nishi-Shinjuku 2-chome, Shinjuku, Tokyo', 4, 'Steps from Shinjuku Station, with city views from every floor.'),   -- 东京
-  ( 2,  2, 'Asakusa Riverside Inn',    'Hanakawado 1-chome, Taito, Tokyo',        3, 'A quiet inn by the Sumida River, a short walk to Senso-ji.'),        -- 东京
-  ( 3,  3, 'Ubud Jungle Retreat',      'Jl. Raya Sanggingan, Ubud, Bali',         5, 'Private villas above the jungle, with a spa and infinity pool.'),    -- 巴厘岛
-  ( 4,  3, 'Kuta Beach Hotel',         'Jl. Pantai Kuta, Kuta, Bali',             3, 'Simple rooms across the road from Kuta Beach.'),                     -- 巴厘岛
-  ( 5,  4, 'Malioboro Heritage Hotel', 'Jl. Malioboro, Yogyakarta',               4, 'A Javanese-style hotel on the famous Malioboro Street.'),            -- 日惹
-  ( 6,  6, 'Marina Bay View Hotel',    'Raffles Avenue, Singapore',               5, 'Luxury rooms facing Marina Bay and Gardens by the Bay.'),            -- 新加坡
-  ( 7,  7, 'Bukit Bintang Suites',     'Jalan Bukit Bintang, Kuala Lumpur',       4, 'Apartment-style suites in the shopping district.'),                  -- 吉隆坡
-  ( 8,  8, 'Sukhumvit Central Hotel',  'Sukhumvit Soi 11, Bangkok',               4, 'Near the BTS Skytrain, with a rooftop bar.'),                        -- 曼谷
-  ( 9,  9, 'Myeongdong Plaza Hotel',   'Myeongdong-gil, Jung-gu, Seoul',          4, 'In the middle of Myeongdong shopping street.'),                      -- 首尔
-  (10, 10, 'Darling Harbour Hotel',    'Darling Drive, Sydney',                   4, 'Harbour views, ten minutes on foot to the city centre.'),            -- 悉尼
-  (11,  1, 'Thamrin City Hotel',       'Jl. M.H. Thamrin, Jakarta',               4, 'A business hotel next to Grand Indonesia mall.'),                    -- 雅加达
-  (12,  5, 'Surabaya Grand Hotel',     'Jl. Tunjungan, Surabaya',                 3, 'A classic hotel on Tunjungan Street.');                              -- 泗水
+  ( 1,  2, 'Shinjuku Grand Hotel',     'Nishi-Shinjuku 2-chome, Shinjuku, Tokyo', 4, 'Steps from Shinjuku Station, with city views from every floor.'),
+  ( 2,  2, 'Asakusa Riverside Inn',    'Hanakawado 1-chome, Taito, Tokyo',        3, 'A quiet inn by the Sumida River, a short walk to Senso-ji.'),
+  ( 3,  3, 'Ubud Jungle Retreat',      'Jl. Raya Sanggingan, Ubud, Bali',         5, 'Private villas above the jungle, with a spa and infinity pool.'),
+  ( 4,  3, 'Kuta Beach Hotel',         'Jl. Pantai Kuta, Kuta, Bali',             3, 'Simple rooms across the road from Kuta Beach.'),
+  ( 5,  4, 'Malioboro Heritage Hotel', 'Jl. Malioboro, Yogyakarta',               4, 'A Javanese-style hotel on the famous Malioboro Street.'),
+  ( 6,  6, 'Marina Bay View Hotel',    'Raffles Avenue, Singapore',               5, 'Luxury rooms facing Marina Bay and Gardens by the Bay.'),
+  ( 7,  7, 'Bukit Bintang Suites',     'Jalan Bukit Bintang, Kuala Lumpur',       4, 'Apartment-style suites in the shopping district.'),
+  ( 8,  8, 'Sukhumvit Central Hotel',  'Sukhumvit Soi 11, Bangkok',               4, 'Near the BTS Skytrain, with a rooftop bar.'),
+  ( 9,  9, 'Myeongdong Plaza Hotel',   'Myeongdong-gil, Jung-gu, Seoul',          4, 'In the middle of Myeongdong shopping street.'),
+  (10, 10, 'Darling Harbour Hotel',    'Darling Drive, Sydney',                   4, 'Harbour views, ten minutes on foot to the city centre.'),
+  (11,  1, 'Thamrin City Hotel',       'Jl. M.H. Thamrin, Jakarta',               4, 'A business hotel next to Grand Indonesia mall.'),
+  (12,  5, 'Surabaya Grand Hotel',     'Jl. Tunjungan, Surabaya',                 3, 'A classic hotel on Tunjungan Street.'),
+  (13, 11, 'Senggigi Bay Villas',      'Jl. Raya Senggigi, West Lombok',          4, 'Garden and pool villas a short walk from Senggigi Beach.'),
+  (14, 12, 'Namba Garden Hotel',       'Namba 2-chome, Chuo-ku, Osaka',           3, 'Compact, quiet rooms five minutes from Dotonbori.'),
+  (15, 13, 'Harbour Lights Hotel',     'Canton Road, Tsim Sha Tsui, Kowloon',     4, 'Floor-to-ceiling windows over Victoria Harbour.'),
+  (16, 14, 'Komodo Bay Resort',        'Jl. Pantai Pede, Labuan Bajo',            5, 'A beachfront resort with sunset views over the Flores Sea.'),
+  (17,  4, 'Prawirotaman Boutique Hotel', 'Jl. Prawirotaman, Yogyakarta',        3, 'A colonial house turned boutique hotel in a lively cafe street.'),
+  (18,  6, 'Orchard Residence Hotel',  'Orchard Road, Singapore',                 4, 'Modern rooms right on Singapore''s main shopping street.'),
+  (19,  7, 'KLCC Skyline Hotel',       'Jalan Ampang, Kuala Lumpur',              5, 'A rooftop infinity pool facing the Petronas Twin Towers.'),
+  (20,  8, 'Chao Phraya Riverside Hotel', 'Charoen Krung Road, Bangkok',          5, 'A riverside resort with a free boat to the Grand Palace.'),
+  (21,  9, 'Hongdae Stay Hotel',       'Wausan-ro, Mapo-gu, Seoul',               3, 'Simple, bright rooms in Seoul''s student and nightlife area.'),
+  (22, 10, 'Bondi Beach Hotel',        'Campbell Parade, Bondi Beach, Sydney',    4, 'Ocean-facing balconies across the road from Bondi Beach.'),
+  (23,  1, 'Sudirman Park Hotel',      'Jl. Jend. Sudirman, Jakarta',             5, 'A five-star hotel in the business district with a rooftop pool.'),
+  (24,  5, 'Gubeng Business Hotel',    'Jl. Raya Gubeng, Surabaya',               3, 'Next to Gubeng Station, popular with Bromo travellers.'),
+  (25,  1, 'Kemang Garden Hotel',      'Jl. Kemang Raya, South Jakarta',          3, 'A quiet hotel among the cafes and galleries of Kemang.'),
+  (26,  1, 'Ancol Seaside Resort',     'Jl. Lodan Timur, Ancol, North Jakarta',   4, 'A seafront resort next to Dufan theme park and the marina.'),
+  (27,  2, 'Ginza Crown Hotel',        'Ginza 4-chome, Chuo, Tokyo',              5, 'Luxury rooms above the department stores of Ginza.'),
+  (28,  2, 'Shibuya Pod & Suites',     'Dogenzaka 2-chome, Shibuya, Tokyo',       2, 'Budget pods and small suites two minutes from Shibuya Crossing.'),
+  (29,  3, 'Seminyak Sunset Villas',   'Jl. Petitenget, Seminyak, Bali',          4, 'Private pool villas close to the beach clubs of Seminyak.'),
+  (30,  3, 'Nusa Dua Grand Resort',    'Kawasan BTDC, Nusa Dua, Bali',            5, 'A family resort on a calm white-sand beach.'),
+  (31,  3, 'Sanur Beach Bungalows',    'Jl. Danau Tamblingan, Sanur, Bali',       3, 'Garden bungalows near the boats to Nusa Penida.'),
+  (32,  4, 'Tugu Heritage Inn',        'Jl. Margo Utomo, Yogyakarta',             4, 'A restored Dutch colonial building near Tugu Station.'),
+  (33,  4, 'Borobudur Hillside Lodge', 'Jl. Badrawati, Borobudur, Magelang',      4, 'Pool villas with a view of the temple at sunrise.'),
+  (34,  5, 'Tunjungan Plaza Hotel',    'Jl. Basuki Rahmat, Surabaya',             4, 'Connected to Tunjungan Plaza, the biggest mall in Surabaya.'),
+  (35,  5, 'Juanda Airport Hotel',     'Jl. Raya Juanda, Sidoarjo',               3, 'Five minutes from the airport, with a free shuttle.'),
+  (36,  6, 'Sentosa Beach Resort',     'Siloso Road, Sentosa Island, Singapore',  5, 'A beach resort near Universal Studios and the cable car.'),
+  (37,  6, 'Chinatown Heritage Hotel', 'Pagoda Street, Chinatown, Singapore',     3, 'A restored shophouse hotel among the hawker centres.'),
+  (38,  7, 'Petaling Street Inn',      'Jalan Petaling, Kuala Lumpur',            2, 'Simple rooms above the Chinatown night market.'),
+  (39,  7, 'Bangsar Park Hotel',       'Jalan Maarof, Bangsar, Kuala Lumpur',     4, 'A modern hotel in KL''s restaurant district.'),
+  (40,  8, 'Silom Garden Hotel',       'Silom Road, Bangkok',                     3, 'A garden pool in the middle of the Silom business area.'),
+  (41,  8, 'Siam Square Suites',       'Rama I Road, Pathum Wan, Bangkok',        4, 'Serviced suites next to Siam Paragon and the Skytrain.'),
+  (42,  9, 'Gangnam Tower Hotel',      'Teheran-ro, Gangnam-gu, Seoul',           5, 'Classic luxury rooms in the heart of Gangnam.'),
+  (43,  9, 'Insadong Hanok Stay',      'Insadong-gil, Jongno-gu, Seoul',          3, 'Sleep in a traditional Korean house near Gyeongbokgung.'),
+  (44, 10, 'Circular Quay Hotel',      'George Street, The Rocks, Sydney',        5, 'A grand hotel with views of the Opera House.'),
+  (45, 10, 'Surry Hills Boutique',     'Crown Street, Surry Hills, Sydney',       3, 'A small design hotel among Sydney''s best cafes.'),
+  (46, 11, 'Kuta Lombok Surf Lodge',   'Jl. Pariwisata, Kuta, Central Lombok',    3, 'A relaxed lodge near the surf beaches of south Lombok.'),
+  (47, 11, 'Gili Trawangan Beach House', 'Gili Trawangan, North Lombok',          4, 'Beachfront rooms on the island, no cars, only bicycles.'),
+  (48, 11, 'Mataram City Hotel',       'Jl. Pejanggik, Mataram, Lombok',          3, 'A convenient city hotel 30 minutes from the airport.'),
+  (49, 12, 'Umeda Sky Hotel',          'Umeda 1-chome, Kita-ku, Osaka',           4, 'Above Osaka Station, with easy trains to Kyoto.'),
+  (50, 12, 'Shinsaibashi Boutique Hotel', 'Shinsaibashi-suji, Chuo-ku, Osaka',    3, 'Bright rooms on Osaka''s famous shopping street.'),
+  (51, 12, 'Osaka Bay Resort',         'Sakurajima, Konohana-ku, Osaka',          4, 'A resort hotel next to Universal Studios Japan.'),
+  (52, 13, 'Causeway Bay Hotel',       'Hennessy Road, Causeway Bay, Hong Kong',  3, 'Good-value rooms in Hong Kong''s shopping district.'),
+  (53, 13, 'Central Peak Hotel',       'Queen''s Road Central, Hong Kong',        5, 'Luxury suites near the Peak Tram and the ferry piers.'),
+  (54, 13, 'Mong Kok Budget Inn',      'Nathan Road, Mong Kok, Kowloon',          2, 'Small but clean rooms next to the street markets.'),
+  (55, 14, 'Labuan Bajo Harbour Hotel', 'Jl. Soekarno-Hatta, Labuan Bajo',        3, 'Walking distance to the harbour and the Komodo boats.'),
+  (56, 14, 'Pink Beach Eco Lodge',     'Seraya Island, Komodo, Labuan Bajo',      3, 'Solar-powered bungalows on a quiet island.'),
+  (57, 14, 'Flores Hilltop Villas',    'Jl. Puncak Waringin, Labuan Bajo',        4, 'Pool villas on the hill, with sunset views over the bay.');
 
--- 每行依次是：编号、所属酒店、房型名、每间住几人、每间每晚价格、总间数。
--- 每家酒店 2–3 种房型。总间数也设得小，酒店入住率报表才看得出差别。
 INSERT INTO room_types (room_type_id, hotel_id, name, capacity, price_per_night, total_rooms) VALUES
   ( 1,  1, 'Standard',        2, 1800000, 5),
-  ( 2,  1, 'Deluxe',          2, 2500000, 4),  -- 开发文档下单示例用的房型：每晚 2,500,000
-  ( 3,  1, 'Suite',           4, 4800000, 1),  -- 只有 1 间：演示逐晚检查（T7）和两人抢最后一间（T14）
+  ( 2,  1, 'Deluxe',          2, 2500000, 4),
+  ( 3,  1, 'Suite',           4, 4800000, 1),
   ( 4,  2, 'Standard',        2,  950000, 5),
   ( 5,  2, 'Family',          4, 1600000, 3),
   ( 6,  3, 'Garden Villa',    2, 3200000, 4),
@@ -196,176 +328,319 @@ INSERT INTO room_types (room_type_id, hotel_id, name, capacity, price_per_night,
   (27, 11, 'Executive Suite', 4, 2400000, 2),
   (28, 12, 'Standard',        2,  600000, 6),
   (29, 12, 'Deluxe',          2,  850000, 4),
-  (30, 12, 'Family',          4, 1150000, 2);
+  (30, 12, 'Family',          4, 1150000, 2),
+  (31, 13, 'Garden Villa',    2, 1500000, 6),
+  (32, 13, 'Pool Villa',      2, 2600000, 3),
+  (33, 13, 'Family Villa',    4, 3200000, 2),
+  (34, 14, 'Standard',        2, 1100000, 8),
+  (35, 14, 'Twin',            2, 1250000, 6),
+  (36, 14, 'Family',          4, 2000000, 3),
+  (37, 15, 'Superior',        2, 1900000, 6),
+  (38, 15, 'Harbour View',    2, 2800000, 4),
+  (39, 16, 'Ocean Room',      2, 2400000, 6),
+  (40, 16, 'Sunset Suite',    2, 4200000, 3),
+  (41, 16, 'Family Suite',    4, 5000000, 2),
+  (42, 17, 'Standard',        2,  550000, 6),
+  (43, 17, 'Deluxe',          2,  750000, 4),
+  (44, 18, 'Deluxe',          2, 2900000, 5),
+  (45, 18, 'Premier',         2, 3600000, 3),
+  (46, 19, 'Deluxe',          2, 2300000, 6),
+  (47, 19, 'Skyline Suite',   2, 3900000, 3),
+  (48, 19, 'Family',          4, 4100000, 2),
+  (49, 20, 'Deluxe River View', 2, 2100000, 5),
+  (50, 20, 'Riverside Suite', 2, 3500000, 3),
+  (51, 21, 'Standard',        2, 1050000, 6),
+  (52, 21, 'Twin',            2, 1150000, 4),
+  (53, 22, 'Standard',        2, 2600000, 5),
+  (54, 22, 'Ocean View',      2, 3600000, 3),
+  (55, 23, 'Deluxe',          2, 1400000, 8),
+  (56, 23, 'Premier',         2, 1900000, 4),
+  (57, 23, 'Presidential Suite', 4, 6500000, 1),
+  (58, 24, 'Standard',        2,  500000, 8),
+  (59, 24, 'Superior',        2,  650000, 5);
+
+INSERT INTO room_types (hotel_id, name, capacity, price_per_night, total_rooms)
+SELECT h.hotel_id, t.name, t.capacity,
+       ROUND(CASE h.star_rating WHEN 2 THEN 450000 WHEN 3 THEN 750000 WHEN 4 THEN 1400000 ELSE 2600000 END
+             * CASE d.country WHEN 'Japan' THEN 1.6 WHEN 'Australia' THEN 1.6 WHEN 'Singapore' THEN 1.6
+                              WHEN 'China' THEN 1.5 WHEN 'South Korea' THEN 1.3 ELSE 1 END
+             * t.factor, -4),
+       t.total_rooms
+  FROM hotels h
+  JOIN destinations d ON d.destination_id = h.destination_id
+  JOIN (SELECT * FROM (VALUES
+          ROW(1, 'Standard', 2, 1.0, 6),
+          ROW(2, 'Deluxe',   2, 1.4, 4),
+          ROW(3, 'Family',   4, 2.0, 2)
+        ) AS v (sort_no, name, capacity, factor, total_rooms)) t
+    ON t.sort_no < 3 OR h.star_rating >= 3
+ WHERE h.hotel_id BETWEEN 25 AND 57
+ ORDER BY h.hotel_id, t.sort_no;
 
 
--- =====================================================================
--- 套餐 8 个、出发日期 24 期
--- =====================================================================
 
--- 每个套餐依次是：编号、目的地、套餐名、简介、每天的行程、天数、每人价格。
--- 行程里的 \n 是换行符，一天一行，前端按换行分段显示。
 INSERT INTO tour_packages (package_id, destination_id, title, description, itinerary, duration_days, base_price) VALUES
-  -- 1 东京 5 天
   (1,  2, 'Tokyo Highlights',
        'Five days in Tokyo: Shinjuku, Asakusa, Shibuya and a day trip to Mount Fuji.',
        'Day 1: Arrive in Tokyo, check in, evening walk in Shinjuku\nDay 2: Asakusa, Senso-ji Temple and Tokyo Skytree\nDay 3: Day trip to Mount Fuji and Lake Kawaguchi\nDay 4: Shibuya, Harajuku and Meiji Shrine\nDay 5: Free morning, transfer to the airport',
        5, 12500000),
-  -- 2 巴厘岛 4 天
   (2,  3, 'Bali Culture & Beaches',
        'Temples, rice terraces and sunsets in four relaxed days.',
        'Day 1: Arrive in Bali, sunset at Tanah Lot\nDay 2: Ubud rice terraces and Monkey Forest\nDay 3: Uluwatu Temple and Kecak dance\nDay 4: Free time at Kuta Beach, transfer to the airport',
        4, 4800000),
-  -- 3 日惹 3 天（报告 Q11 用它演示停用套餐）
   (3,  4, 'Yogyakarta Temples Tour',
        'Sunrise at Borobudur and the royal city of Java.',
        'Day 1: Sunrise at Borobudur\nDay 2: Prambanan Temple and the Kraton palace\nDay 3: Malioboro Street, transfer to the airport',
        3, 2900000),
-  -- 4 新加坡 3 天
   (4,  6, 'Singapore City Escape',
        'Marina Bay, Sentosa and the best hawker food in three days.',
        'Day 1: Marina Bay and Gardens by the Bay\nDay 2: Sentosa Island\nDay 3: Chinatown and Little India, transfer to the airport',
        3, 5600000),
-  -- 5 曼谷 4 天
   (5,  8, 'Bangkok Food & Temples',
        'Golden temples by day, street food by night.',
        'Day 1: Arrive in Bangkok, night market dinner\nDay 2: Grand Palace and Wat Pho\nDay 3: Floating market and cooking class\nDay 4: Chatuchak Market, transfer to the airport',
        4, 5200000),
-  -- 6 首尔 5 天
   (6,  9, 'Seoul Seasons Discovery',
        'Palaces, Nami Island and Korean food in five days.',
        'Day 1: Arrive in Seoul, Myeongdong\nDay 2: Gyeongbokgung Palace and Bukchon Hanok Village\nDay 3: Nami Island\nDay 4: N Seoul Tower and Hongdae\nDay 5: Free morning, transfer to the airport',
        5, 11800000),
-  -- 7 吉隆坡 3 天
   (7,  7, 'Kuala Lumpur Weekend',
        'A short city break: towers, caves and shopping.',
        'Day 1: Petronas Twin Towers and KLCC Park\nDay 2: Batu Caves and Merdeka Square\nDay 3: Bukit Bintang shopping, transfer to the airport',
        3, 3900000),
-  -- 8 悉尼 6 天
   (8, 10, 'Sydney Harbour Explorer',
        'The Opera House, coastal walks and the Blue Mountains.',
        'Day 1: Arrive in Sydney, Circular Quay\nDay 2: Opera House tour and Harbour Bridge\nDay 3: Bondi to Coogee coastal walk\nDay 4: Blue Mountains day trip\nDay 5: Taronga Zoo\nDay 6: Free morning, transfer to the airport',
-       6, 18500000);
+       6, 18500000),
+  (9, 11, 'Lombok & Gili Islands',
+       'White-sand beaches, sea turtles and sunsets on the Gili Islands.',
+       'Day 1: Arrive in Lombok, sunset at Senggigi\nDay 2: Boat to Gili Trawangan, snorkelling with turtles\nDay 3: Island hopping to Gili Air and Gili Meno\nDay 4: Sasak village visit, transfer to the airport',
+       4, 5900000),
+  (10, 12, 'Osaka & Kyoto Discovery',
+       'Street food in Osaka and the temples of Kyoto in six days.',
+       'Day 1: Arrive in Osaka, Dotonbori food walk\nDay 2: Osaka Castle and Umeda Sky Building\nDay 3: Kyoto: Fushimi Inari and Kiyomizu-dera\nDay 4: Arashiyama Bamboo Grove and Kinkaku-ji\nDay 5: Nara Park and Todai-ji\nDay 6: Free morning, transfer to the airport',
+       6, 14800000),
+  (11, 13, 'Hong Kong City Lights',
+       'Skyline views, dim sum and night markets in four busy days.',
+       'Day 1: Arrive in Hong Kong, Symphony of Lights on the harbour\nDay 2: Victoria Peak and Central\nDay 3: Lantau Island and the Big Buddha\nDay 4: Mong Kok markets, transfer to the airport',
+       4, 8900000),
+  (12, 14, 'Komodo Sailing Adventure',
+       'Sail between islands to see Komodo dragons and pink beaches.',
+       'Day 1: Arrive in Labuan Bajo, board the boat\nDay 2: Sunrise hike on Padar Island, Pink Beach\nDay 3: Ranger walk on Komodo Island, snorkelling at Manta Point\nDay 4: Kanawa Island, back to Labuan Bajo',
+       4, 9500000),
+  (13, 5, 'Bromo Sunrise Trip',
+       'Watch the sun rise over Mount Bromo, starting from Surabaya.',
+       'Day 1: Pick-up in Surabaya, drive to Bromo\nDay 2: 3 a.m. jeep to Penanjakan for sunrise, crater walk\nDay 3: Madakaripura Waterfall, back to Surabaya',
+       3, 2400000),
+  (14, 1, 'Jakarta & Thousand Islands',
+       'Old Jakarta and a day of island hopping in the Java Sea.',
+       'Day 1: Kota Tua and the National Monument\nDay 2: Speedboat to the Thousand Islands, snorkelling\nDay 3: Taman Mini Indonesia Indah, hotel check-out',
+       3, 2100000),
+  (15, 3, 'Nusa Penida Island Escape',
+       'Cliffs, manta rays and Kelingking Beach off the coast of Bali.',
+       'Day 1: Fast boat from Sanur to Nusa Penida, Crystal Bay\nDay 2: Kelingking Beach and Angel''s Billabong, snorkelling with manta rays\nDay 3: Diamond Beach, boat back to Bali',
+       3, 3600000),
+  (16, 2, 'Tokyo Winter Nights',
+       'Winter illuminations, hot springs and Tokyo food.',
+       'Day 1: Arrive in Tokyo, Shibuya at night\nDay 2: Roppongi and Marunouchi illuminations\nDay 3: Day trip to the Hakone hot springs\nDay 4: Tsukiji Outer Market and Ginza\nDay 5: Free morning, transfer to the airport',
+       5, 13900000);
 
--- 每行依次是：编号、所属套餐、出发日期、结束日期、总名额。
--- 每个套餐 3 期，编号按套餐排：套餐 1 是 1–3 期，套餐 2 是 4–6 期，依此类推。
---   第一期已经结束：有订单和评价，报表和评价列表有数据。
---   第二期在 10–11 月：开发期间能订。
---   第三期在 12 月 16 日以后：演示当天能订。
--- 结束日期 = 出发日期 + 天数 - 1。available_slots（剩余名额）先用默认值 0，脚本最后重算。
 INSERT INTO package_schedules (schedule_id, package_id, start_date, end_date, total_slots) VALUES
-  ( 1, 1, '2026-03-20', '2026-03-24', 16),  -- 东京
+  ( 1, 1, '2026-03-20', '2026-03-24', 16),
   ( 2, 1, '2026-11-12', '2026-11-16', 16),
-  ( 3, 1, '2026-12-20', '2026-12-24',  4),  -- 名额少：订单 36 订走 2 个后只剩 2 个，会出现在 Dashboard 的低库存提醒里
-  ( 4, 2, '2026-02-13', '2026-02-16', 20),  -- 巴厘岛
+  ( 3, 1, '2026-12-20', '2026-12-24',  4),
+  ( 4, 2, '2026-02-13', '2026-02-16', 20),
   ( 5, 2, '2026-10-24', '2026-10-27', 20),
   ( 6, 2, '2026-12-19', '2026-12-22', 20),
-  ( 7, 3, '2026-03-21', '2026-03-23', 15),  -- 日惹
+  ( 7, 3, '2026-03-21', '2026-03-23', 15),
   ( 8, 3, '2026-11-07', '2026-11-09', 15),
   ( 9, 3, '2026-12-27', '2026-12-29', 15),
-  (10, 4, '2026-03-06', '2026-03-08', 15),  -- 新加坡
+  (10, 4, '2026-03-06', '2026-03-08', 15),
   (11, 4, '2026-10-30', '2026-11-01', 15),
   (12, 4, '2026-12-19', '2026-12-21', 15),
-  (13, 5, '2026-06-19', '2026-06-22', 15),  -- 曼谷
+  (13, 5, '2026-06-19', '2026-06-22', 15),
   (14, 5, '2026-11-19', '2026-11-22', 15),
   (15, 5, '2026-12-21', '2026-12-24', 12),
-  (16, 6, '2026-04-03', '2026-04-07', 12),  -- 首尔
+  (16, 6, '2026-04-03', '2026-04-07', 12),
   (17, 6, '2026-11-04', '2026-11-08', 12),
   (18, 6, '2026-12-20', '2026-12-24', 12),
-  (19, 7, '2026-08-21', '2026-08-23', 15),  -- 吉隆坡
+  (19, 7, '2026-08-21', '2026-08-23', 15),
   (20, 7, '2026-10-23', '2026-10-25', 15),
   (21, 7, '2026-12-18', '2026-12-20', 15),
-  (22, 8, '2026-08-07', '2026-08-12', 10),  -- 悉尼
+  (22, 8, '2026-08-07', '2026-08-12', 10),
   (23, 8, '2026-11-20', '2026-11-25', 10),
-  (24, 8, '2027-01-08', '2027-01-13', 10);
+  (24, 8, '2027-01-08', '2027-01-13', 10),
+  (25,  9, '2026-05-14', '2026-05-17', 16),
+  (26, 10, '2026-04-01', '2026-04-06', 14),
+  (27, 11, '2026-07-16', '2026-07-19', 12),
+  (28, 12, '2026-08-13', '2026-08-16', 10),
+  (29, 13, '2026-06-05', '2026-06-07', 20),
+  (30, 14, '2026-09-18', '2026-09-20', 20),
+  (31, 15, '2026-10-09', '2026-10-11', 16),
+  (32, 16, '2026-01-22', '2026-01-26', 12),
+  (33,  9, '2026-12-26', '2026-12-29', 16),
+  (34,  9, '2027-01-23', '2027-01-26', 16),
+  (35, 10, '2027-01-09', '2027-01-14', 14),
+  (36, 10, '2027-03-27', '2027-04-01', 14),
+  (37, 11, '2026-12-29', '2027-01-01', 12),
+  (38, 11, '2027-02-05', '2027-02-08', 12),
+  (39, 12, '2026-12-20', '2026-12-23', 10),
+  (40, 12, '2027-01-16', '2027-01-19', 10),
+  (41, 13, '2026-12-19', '2026-12-21', 20),
+  (42, 13, '2027-01-09', '2027-01-11', 20),
+  (43, 14, '2026-12-18', '2026-12-20', 20),
+  (44, 14, '2027-01-02', '2027-01-04', 20),
+  (45, 15, '2026-12-23', '2026-12-25', 16),
+  (46, 15, '2027-01-15', '2027-01-17', 16),
+  (47, 16, '2026-12-28', '2027-01-01', 12),
+  (48, 16, '2027-01-21', '2027-01-25', 12),
+  (49,  1, '2027-01-14', '2027-01-18', 16),
+  (50,  2, '2027-01-08', '2027-01-11', 20),
+  (51,  3, '2027-01-22', '2027-01-24', 15),
+  (52,  4, '2027-01-29', '2027-01-31', 15),
+  (53,  5, '2027-01-15', '2027-01-18', 15),
+  (54,  6, '2027-02-11', '2027-02-15', 12),
+  (55,  7, '2027-01-08', '2027-01-10', 15),
+  (56,  8, '2027-02-19', '2027-02-24', 10);
 
 
--- =====================================================================
--- 旅客 24 人
--- =====================================================================
 
--- 每行依次是：编号、姓名、护照号、出生日期。注释写的是这位旅客跟着哪个客户出行。
--- 开发文档的下单示例里，Rina Putri（护照 C3456789）是第一次下单时新建的旅客，所以这里不放她，
--- 否则报告 Q6 和接口测试插入她时会报护照号重复。
 INSERT INTO travelers (traveler_id, full_name, passport_no, date_of_birth) VALUES
-  ( 1, 'Andi Wijaya',     'B1234567', '1990-04-12'),  -- 客户 Andi 本人
-  ( 2, 'Sari Wijaya',     'B2345678', '1992-08-21'),  -- Andi 的同行人
-  ( 3, 'Siti Rahmawati',  'C1023456', '1988-02-14'),  -- 客户 Siti 本人
-  ( 4, 'Ahmad Fauzi',     'C1034567', '1986-06-30'),  -- Siti 的同行人
-  ( 5, 'Budi Santoso',    'B3045678', '1979-12-05'),  -- 客户 Budi 本人
-  ( 6, 'Ratna Santoso',   'B3056789', '1981-03-17'),  -- Budi 的家人
-  ( 7, 'Dimas Santoso',   'B3067890', '2010-07-09'),  -- Budi 的孩子
-  ( 8, 'Agus Pratama',    'C2045671', '1993-10-02'),  -- 客户 Agus 本人
-  ( 9, 'Maya Sari',       'B4056782', '1995-01-25'),  -- 客户 Maya 本人
-  (10, 'Nadia Sari',      'B4067893', '1997-05-11'),  -- Maya 的同行人
-  (11, 'Rizky Hidayat',   'C3078904', '1991-09-19'),  -- 客户 Rizky 本人
-  (12, 'Putri Anggraini', 'B5089015', '1996-12-28'),  -- 客户 Putri 本人
-  (13, 'Hendra Gunawan',  'C4090126', '1975-04-03'),  -- 客户 Hendra 本人
-  (14, 'Linda Gunawan',   'C4101237', '1977-11-15'),  -- Hendra 的同行人
-  (15, 'Lina Kusuma',     'B6112348', '1989-07-07'),  -- 客户 Lina 本人
-  (16, 'Fajar Nugroho',   'C5123459', '1994-03-22'),  -- 客户 Fajar 本人
-  (17, 'Indah Permata',   'B7134560', '1999-06-16'),  -- 客户 Indah 本人
-  (18, 'Yusuf Halim',     'C6145671', '1985-08-08'),  -- 客户 Yusuf 本人
-  (19, 'Aisyah Halim',    'C6156782', '1987-02-01'),  -- Yusuf 的同行人
-  (20, 'Kevin Tan',       'B8167893', '1992-10-30'),  -- 客户 Kevin 本人
-  (21, 'Mei Ling Chen',   'B9178904', '1990-05-05'),  -- 客户 Mei Ling 本人
-  (22, 'Grace Tan',       'B8189015', '1994-12-12'),  -- Kevin 的同行人
-  (23, 'Eko Prasetyo',    'B1190126', '1983-09-09'),  -- Rizky 的朋友
-  (24, 'Wulan Hidayat',   'C3201237', '1993-04-18');  -- Rizky 的同行人
+  ( 1, 'Andi Wijaya',     'B1234567', '1990-04-12'),
+  ( 2, 'Sari Wijaya',     'B2345678', '1992-08-21'),
+  ( 3, 'Siti Rahmawati',  'C1023456', '1988-02-14'),
+  ( 4, 'Ahmad Fauzi',     'C1034567', '1986-06-30'),
+  ( 5, 'Budi Santoso',    'B3045678', '1979-12-05'),
+  ( 6, 'Ratna Santoso',   'B3056789', '1981-03-17'),
+  ( 7, 'Dimas Santoso',   'B3067890', '2010-07-09'),
+  ( 8, 'Agus Pratama',    'C2045671', '1993-10-02'),
+  ( 9, 'Maya Sari',       'B4056782', '1995-01-25'),
+  (10, 'Nadia Sari',      'B4067893', '1997-05-11'),
+  (11, 'Rizky Hidayat',   'C3078904', '1991-09-19'),
+  (12, 'Putri Anggraini', 'B5089015', '1996-12-28'),
+  (13, 'Hendra Gunawan',  'C4090126', '1975-04-03'),
+  (14, 'Linda Gunawan',   'C4101237', '1977-11-15'),
+  (15, 'Lina Kusuma',     'B6112348', '1989-07-07'),
+  (16, 'Fajar Nugroho',   'C5123459', '1994-03-22'),
+  (17, 'Indah Permata',   'B7134560', '1999-06-16'),
+  (18, 'Yusuf Halim',     'C6145671', '1985-08-08'),
+  (19, 'Aisyah Halim',    'C6156782', '1987-02-01'),
+  (20, 'Kevin Tan',       'B8167893', '1992-10-30'),
+  (21, 'Mei Ling Chen',   'B9178904', '1990-05-05'),
+  (22, 'Grace Tan',       'B8189015', '1994-12-12'),
+  (23, 'Eko Prasetyo',    'B1190126', '1983-09-09'),
+  (24, 'Wulan Hidayat',   'C3201237', '1993-04-18'),
+  (25, 'Dewi Lestari',    'C7012345', '1992-03-14'),
+  (26, 'Bima Prakoso',    'C7023456', '1990-11-02'),
+  (27, 'Bayu Saputra',    'B2210334', '1996-07-21'),
+  (28, 'Rina Marlina',    'C8301122', '1985-05-09'),
+  (29, 'Joko Susilo',     'C8302233', '1983-01-30'),
+  (30, 'Kirana Susilo',   'C8303344', '2014-09-12'),
+  (31, 'Teguh Wibowo',    'B9405566', '1979-10-10'),
+  (32, 'Nurul Aini',      'C1506677', '1998-02-27'),
+  (33, 'Salsa Putri',     'C1507788', '1998-08-08'),
+  (34, 'Daniel Siregar',  'B1608899', '1987-12-01'),
+  (35, 'Monica Siregar',  'B1609900', '1989-04-17'),
+  (36, 'Citra Ayu',       'C1701234', '2000-06-05'),
+  (37, 'Hiroshi Sato',    'TK2345678', '1982-03-03'),
+  (38, 'Sarah Johnson',   'PA9876543', '1991-09-29'),
+  (39, 'Mark Johnson',    'PA9876544', '1990-01-15'),
+  (40, 'Rudi Hartono',    'B1812345', '1975-06-20'),
+  (41, 'Fitri Handayani', 'C1913456', '1994-11-11'),
+  (42, 'Wei Jie Lim',     'K1234567A', '1988-07-07'),
+  (43, 'Anisa Rahma',     'C2014567', '1997-05-23'),
+  (44, 'Bagus Wirawan',   'B2115678', '1993-08-30'),
+  (45, 'Putu Wirawan',    'B2116789', '1995-02-14'),
+  (46, 'Ayu Hartono',     'B1812346', '1977-03-08');
 
 
--- =====================================================================
--- 订单 40 个：24 completed、8 confirmed、8 cancelled
--- =====================================================================
 
--- 每行依次是：编号、订单号、下单客户、状态、下单时间。注释写的是这个订单里有什么。
--- total_amount（总额）这里不写，先用默认值 0，等明细都插完再统一算。
--- 状态和日期是对得上的：completed 的行程都已结束，confirmed 的行程都还没开始。
--- 订单号格式：BK + 下单日期 + 6 位十六进制随机数。
 INSERT INTO bookings (booking_id, booking_code, user_id, status, created_at) VALUES
-  ( 1, 'BK20260103A1C9E2',  2, 'completed', '2026-01-03 10:15:00'),  -- Andi + Sari：东京机票往返 + 新宿酒店 7 晚
-  ( 2, 'BK202601107B3D41',  9, 'completed', '2026-01-10 14:30:00'),  -- Hendra + Linda：雅加达酒店 2 晚
-  ( 3, 'BK20260122C04F18', 10, 'cancelled', '2026-01-22 09:05:00'),  -- Lina：日惹酒店 2 晚；付款失败，超时自动取消
-  ( 4, 'BK202602029E21B7',  4, 'completed', '2026-02-02 19:40:00'),  -- Budi 一家 3 口：巴厘岛机票往返 + 巴厘岛套餐
-  ( 5, 'BK2026020554AD03',  6, 'completed', '2026-02-05 11:00:00'),  -- Maya + Nadia：巴厘岛机票往返 + 库塔酒店 4 晚；第一次付款失败
-  ( 6, 'BK20260220E7B660',  3, 'cancelled', '2026-02-20 08:25:00'),  -- Siti + Ahmad：东京套餐；付款后客户自己取消
-  ( 7, 'BK202603013C8F9A', 14, 'completed', '2026-03-01 13:10:00'),  -- Kevin + Grace：新加坡机票 + 新加坡套餐
-  ( 8, 'BK20260302D215E4',  3, 'completed', '2026-03-02 09:00:00'),  -- Siti + Ahmad：东京套餐（取消 6 号后重新订）
-  ( 9, 'BK2026031068A0B1',  2, 'completed', '2026-03-10 20:00:00'),  -- Andi 一人：日惹机票 + 酒店 1 晚 + 日惹套餐（故意不写评价）
-  (10, 'BK20260325F19C27',  7, 'completed', '2026-03-25 15:45:00'),  -- Rizky + Wulan：首尔机票往返 + 首尔套餐
-  (11, 'BK202604060B6E85',  8, 'completed', '2026-04-06 10:30:00'),  -- Putri：巴厘岛机票 + 乌布别墅 4 晚
-  (12, 'BK20260415A93D52', 11, 'cancelled', '2026-04-15 16:20:00'),  -- Fajar：巴厘岛机票；没付款，超时自动取消
-  (13, 'BK2026042845F7C0', 13, 'completed', '2026-04-28 12:00:00'),  -- Yusuf + Aisyah：雅加达酒店套房 2 晚
-  (14, 'BK20260502BC1A39',  2, 'completed', '2026-05-02 09:30:00'),  -- Andi + Sari：日航东京往返 + 浅草酒店 6 晚
-  (15, 'BK202605087E64D8', 12, 'completed', '2026-05-08 21:10:00'),  -- Indah：曼谷机票 + 曼谷套餐
-  (16, 'BK2026051513F2AB', 15, 'completed', '2026-05-15 14:00:00'),  -- Mei Ling：吉隆坡酒店 3 晚
-  (17, 'BK20260527D85B06',  5, 'cancelled', '2026-05-27 18:45:00'),  -- Agus：泗水机票 + 酒店；付款失败，超时自动取消
-  (18, 'BK202606032AC7F3',  9, 'completed', '2026-06-03 10:00:00'),  -- Hendra + Linda：曼谷机票 + 酒店 1 晚 + 曼谷套餐；第一次付款失败
-  (19, 'BK20260605904E1D',  5, 'completed', '2026-06-05 08:30:00'),  -- Agus：泗水机票 + 酒店 2 晚（取消 17 号后重新订）
-  (20, 'BK20260614E1D84A',  4, 'completed', '2026-06-14 19:00:00'),  -- Budi 一家 3 口：巴厘岛机票往返 + 库塔家庭房 6 晚
-  (21, 'BK202606225F0B97', 10, 'completed', '2026-06-22 12:15:00'),  -- Lina：日惹酒店 2 晚
-  (22, 'BK20260703C6A3E0', 14, 'completed', '2026-07-03 11:40:00'),  -- Kevin + Grace：新宿酒店 4 晚
-  (23, 'BK2026070938D12F',  6, 'cancelled', '2026-07-09 16:00:00'),  -- Maya + Nadia：悉尼机票 + 悉尼套餐；付款后客户自己取消
-  (24, 'BK20260718A47E5C', 13, 'completed', '2026-07-18 09:20:00'),  -- Yusuf + Aisyah：悉尼机票 + 悉尼套餐
-  (25, 'BK20260729016BD4', 11, 'completed', '2026-07-29 20:30:00'),  -- Fajar：吉隆坡机票 + 吉隆坡套餐
-  (26, 'BK20260804F7C28E',  7, 'completed', '2026-08-04 10:10:00'),  -- Rizky + Wulan + Eko：吉隆坡机票 + 酒店 1 晚 + 吉隆坡套餐
-  (27, 'BK202608128B95A1',  8, 'completed', '2026-08-12 13:30:00'),  -- Putri：雅加达酒店 2 晚
-  (28, 'BK20260819D3E07B', 12, 'cancelled', '2026-08-19 18:00:00'),  -- Indah：东京机票 + 新宿酒店；付款失败，超时自动取消
-  (29, 'BK2026082546AF19',  3, 'completed', '2026-08-25 09:45:00'),  -- Siti + Ahmad：东京机票 + 新宿酒店 5 晚
-  (30, 'BK20260902B9147C',  2, 'completed', '2026-09-02 21:00:00'),  -- Andi + Sari：新加坡酒店 3 晚
-  (31, 'BK202609087DE3A6',  9, 'confirmed', '2026-09-08 10:30:00'),  -- Hendra + Linda：巴厘岛机票 + 乌布别墅 2 晚 + 巴厘岛套餐（10 月下旬）
-  (32, 'BK20260915C25B80', 15, 'cancelled', '2026-09-15 15:15:00'),  -- Mei Ling：吉隆坡套餐；没付款，超时自动取消
-  (33, 'BK20260926E06F4D', 13, 'confirmed', '2026-09-26 11:00:00'),  -- Yusuf + Aisyah：新加坡套餐（10 月底）
-  (34, 'BK2026100391A8C5',  4, 'confirmed', '2026-10-03 19:30:00'),  -- Budi 一家 3 口：东京机票 + 浅草家庭房 5 晚（11 月）；第一次付款失败
-  (35, 'BK2026100854D31E', 10, 'confirmed', '2026-10-08 08:50:00'),  -- Lina：日惹套餐（11 月）
-  (36, 'BK20261012AF7B02', 14, 'confirmed', '2026-10-12 14:20:00'),  -- Kevin + Grace：东京机票往返 + 新宿酒店 3 晚 + 东京套餐（12 月）
-  (37, 'BK202610143C9E67',  5, 'cancelled', '2026-10-14 10:00:00'),  -- Agus：新加坡机票（12 月）；付款后客户自己取消
-  (38, 'BK20261103D41A9B',  7, 'confirmed', '2026-11-03 09:15:00'),  -- Rizky + Wulan：首尔机票往返 + 首尔套餐（12 月）
-  (39, 'BK2026111068F5C3',  6, 'confirmed', '2026-11-10 20:40:00'),  -- Maya + Nadia：巴厘岛机票 + 库塔酒店 1 晚 + 巴厘岛套餐（12 月）
-  (40, 'BK20261120B2E07D',  2, 'confirmed', '2026-11-20 13:00:00');  -- Andi + Sari：曼谷机票 + 酒店 1 晚 + 曼谷套餐（12 月）
+  ( 1, 'BK20260103A1C9E2',  2, 'completed', '2026-01-03 10:15:00'),
+  ( 2, 'BK202601107B3D41',  9, 'completed', '2026-01-10 14:30:00'),
+  ( 3, 'BK20260122C04F18', 10, 'cancelled', '2026-01-22 09:05:00'),
+  ( 4, 'BK202602029E21B7',  4, 'completed', '2026-02-02 19:40:00'),
+  ( 5, 'BK2026020554AD03',  6, 'completed', '2026-02-05 11:00:00'),
+  ( 6, 'BK20260220E7B660',  3, 'cancelled', '2026-02-20 08:25:00'),
+  ( 7, 'BK202603013C8F9A', 14, 'completed', '2026-03-01 13:10:00'),
+  ( 8, 'BK20260302D215E4',  3, 'completed', '2026-03-02 09:00:00'),
+  ( 9, 'BK2026031068A0B1',  2, 'completed', '2026-03-10 20:00:00'),
+  (10, 'BK20260325F19C27',  7, 'completed', '2026-03-25 15:45:00'),
+  (11, 'BK202604060B6E85',  8, 'completed', '2026-04-06 10:30:00'),
+  (12, 'BK20260415A93D52', 11, 'cancelled', '2026-04-15 16:20:00'),
+  (13, 'BK2026042845F7C0', 13, 'completed', '2026-04-28 12:00:00'),
+  (14, 'BK20260502BC1A39',  2, 'completed', '2026-05-02 09:30:00'),
+  (15, 'BK202605087E64D8', 12, 'completed', '2026-05-08 21:10:00'),
+  (16, 'BK2026051513F2AB', 15, 'completed', '2026-05-15 14:00:00'),
+  (17, 'BK20260527D85B06',  5, 'cancelled', '2026-05-27 18:45:00'),
+  (18, 'BK202606032AC7F3',  9, 'completed', '2026-06-03 10:00:00'),
+  (19, 'BK20260605904E1D',  5, 'completed', '2026-06-05 08:30:00'),
+  (20, 'BK20260614E1D84A',  4, 'completed', '2026-06-14 19:00:00'),
+  (21, 'BK202606225F0B97', 10, 'completed', '2026-06-22 12:15:00'),
+  (22, 'BK20260703C6A3E0', 14, 'completed', '2026-07-03 11:40:00'),
+  (23, 'BK2026070938D12F',  6, 'cancelled', '2026-07-09 16:00:00'),
+  (24, 'BK20260718A47E5C', 13, 'completed', '2026-07-18 09:20:00'),
+  (25, 'BK20260729016BD4', 11, 'completed', '2026-07-29 20:30:00'),
+  (26, 'BK20260804F7C28E',  7, 'completed', '2026-08-04 10:10:00'),
+  (27, 'BK202608128B95A1',  8, 'completed', '2026-08-12 13:30:00'),
+  (28, 'BK20260819D3E07B', 12, 'cancelled', '2026-08-19 18:00:00'),
+  (29, 'BK2026082546AF19',  3, 'completed', '2026-08-25 09:45:00'),
+  (30, 'BK20260902B9147C',  2, 'completed', '2026-09-02 21:00:00'),
+  (31, 'BK202609087DE3A6',  9, 'confirmed', '2026-09-08 10:30:00'),
+  (32, 'BK20260915C25B80', 15, 'cancelled', '2026-09-15 15:15:00'),
+  (33, 'BK20260926E06F4D', 13, 'confirmed', '2026-09-26 11:00:00'),
+  (34, 'BK2026100391A8C5',  4, 'confirmed', '2026-10-03 19:30:00'),
+  (35, 'BK2026100854D31E', 10, 'confirmed', '2026-10-08 08:50:00'),
+  (36, 'BK20261012AF7B02', 14, 'confirmed', '2026-10-12 14:20:00'),
+  (37, 'BK202610143C9E67',  5, 'cancelled', '2026-10-14 10:00:00'),
+  (38, 'BK20261103D41A9B',  7, 'confirmed', '2026-11-03 09:15:00'),
+  (39, 'BK2026111068F5C3',  6, 'confirmed', '2026-11-10 20:40:00'),
+  (40, 'BK20261120B2E07D',  2, 'confirmed', '2026-11-20 13:00:00'),
+  (41, 'BK20260302E41A7C', 17, 'completed', '2026-03-02 10:12:00'),
+  (42, 'BK20260312B90D2F', 24, 'completed', '2026-03-12 15:40:00'),
+  (43, 'BK2026042063C1E8', 18, 'completed', '2026-04-20 19:05:00'),
+  (44, 'BK20260428A7F052', 19, 'cancelled', '2026-04-28 08:30:00'),
+  (45, 'BK20260510D1B394', 20, 'completed', '2026-05-10 13:20:00'),
+  (46, 'BK202605184E8A61',  3, 'completed', '2026-05-18 09:45:00'),
+  (47, 'BK20260601C35F07', 21, 'completed', '2026-06-01 20:15:00'),
+  (48, 'BK20260620F8126B', 22, 'completed', '2026-06-20 11:00:00'),
+  (49, 'BK202607052AD9C4', 23, 'completed', '2026-07-05 14:35:00'),
+  (50, 'BK20260712B6E031',  9, 'completed', '2026-07-12 10:05:00'),
+  (51, 'BK2026072571C8AE', 25, 'completed', '2026-07-25 18:20:00'),
+  (52, 'BK20260803E52B16', 26, 'completed', '2026-08-03 09:10:00'),
+  (53, 'BK202608159F43D0', 14, 'completed', '2026-08-15 16:45:00'),
+  (54, 'BK20260828C0A7E5', 27, 'cancelled', '2026-08-28 12:00:00'),
+  (55, 'BK2026090236D9B2', 27, 'completed', '2026-09-02 08:25:00'),
+  (56, 'BK20260910A18F4C', 28, 'completed', '2026-09-10 21:30:00'),
+  (57, 'BK20260920D7C265', 29, 'completed', '2026-09-20 10:50:00'),
+  (58, 'BK202609245B0E93', 12, 'completed', '2026-09-24 19:00:00'),
+  (59, 'BK20260930E9A41F', 30, 'completed', '2026-09-30 13:15:00'),
+  (60, 'BK2026100584D6B0', 13, 'cancelled', '2026-10-05 09:40:00'),
+  (61, 'BK20261010C2F739', 25, 'completed', '2026-10-10 17:05:00'),
+  (62, 'BK202610186A1D5E', 15, 'completed', '2026-10-18 11:25:00'),
+  (63, 'BK20261102F03B8A', 10, 'completed', '2026-11-02 14:00:00'),
+  (64, 'BK20261115B7E6C2', 20, 'completed', '2026-11-15 10:30:00'),
+  (65, 'BK202601085C2F9D',  9, 'completed', '2026-01-08 09:15:00'),
+  (66, 'BK20260112D4A06E',  3, 'completed', '2026-01-12 20:40:00'),
+  (67, 'BK20260214A9E35B',  6, 'completed', '2026-02-14 12:30:00'),
+  (68, 'BK2026022017C8F4', 22, 'completed', '2026-02-20 16:10:00'),
+  (69, 'BK20261201E8D04A', 17, 'confirmed', '2026-12-01 10:20:00'),
+  (70, 'BK2026120263B7F1', 21, 'confirmed', '2026-12-02 19:45:00'),
+  (71, 'BK20261203A52E9C', 23, 'confirmed', '2026-12-03 08:55:00'),
+  (72, 'BK20261204C9F16D', 20, 'confirmed', '2026-12-04 13:30:00'),
+  (73, 'BK202612053E8B07',  4, 'confirmed', '2026-12-05 10:00:00'),
+  (74, 'BK20261206F71C4A', 29, 'confirmed', '2026-12-06 21:10:00'),
+  (75, 'BK2026120748D2E5',  5, 'confirmed', '2026-12-07 15:25:00'),
+  (76, 'BK20261208B03F96', 26, 'confirmed', '2026-12-08 11:45:00'),
+  (77, 'BK20261209D6A1C3', 28, 'confirmed', '2026-12-09 09:05:00'),
+  (78, 'BK2026121027E9B8', 30, 'confirmed', '2026-12-10 20:00:00'),
+  (79, 'BK20261211A4C05F', 19, 'confirmed', '2026-12-11 14:50:00'),
+  (80, 'BK20261212E1F87D',  7, 'cancelled', '2026-12-12 18:30:00'),
+  (81, 'BK2026121259B3C0', 22, 'confirmed', '2026-12-12 21:15:00'),
+  (82, 'BK20261213C8D26A', 18, 'confirmed', '2026-12-13 10:40:00'),
+  (83, 'BK20261214F2A95E', 27, 'confirmed', '2026-12-14 09:30:00'),
+  (84, 'BK202612147E3C1B', 25, 'confirmed', '2026-12-14 11:00:00');
 
--- 每个订单有哪些旅客，每对是（订单编号, 旅客编号），一行写一个订单。
--- 旅客人数决定了下面机票的乘客数和套餐的人数。
 INSERT INTO booking_travelers (booking_id, traveler_id) VALUES
   ( 1,  1), ( 1,  2),
   ( 2, 13), ( 2, 14),
@@ -406,42 +681,71 @@ INSERT INTO booking_travelers (booking_id, traveler_id) VALUES
   (37,  8),
   (38, 11), (38, 24),
   (39,  9), (39, 10),
-  (40,  1), (40,  2);
+  (40,  1), (40,  2),
+  (41, 25), (41, 26),
+  (42, 37),
+  (43, 27),
+  (44, 28), (44, 29), (44, 30),
+  (45, 31),
+  (46,  3), (46,  4),
+  (47, 32), (47, 33),
+  (48, 34), (48, 35),
+  (49, 36),
+  (50, 13), (50, 14),
+  (51, 38), (51, 39),
+  (52, 40), (52, 46),
+  (53, 20), (53, 22),
+  (54, 41),
+  (55, 41),
+  (56, 42),
+  (57, 43),
+  (58, 17),
+  (59, 44), (59, 45),
+  (60, 18), (60, 19),
+  (61, 38), (61, 39),
+  (62, 21),
+  (63, 15),
+  (64, 31),
+  (65, 13), (65, 14),
+  (66,  3), (66,  4),
+  (67,  9), (67, 10),
+  (68, 34), (68, 35),
+  (69, 25), (69, 26),
+  (70, 32), (70, 33),
+  (71, 36),
+  (72, 31),
+  (73,  5), (73,  6), (73,  7),
+  (74, 43),
+  (75,  8),
+  (76, 40), (76, 46),
+  (77, 42),
+  (78, 44), (78, 45),
+  (79, 28), (79, 29), (79, 30),
+  (80, 11), (80, 24),
+  (81, 34), (81, 35),
+  (82, 27),
+  (83, 41),
+  (84, 38), (84, 39);
 
 
--- =====================================================================
--- 三种订单明细：用 INSERT ... SELECT 让数据库算人数和小计
--- =====================================================================
--- 写法说明（下面三段都是这个结构）：
---   (VALUES ROW(...), ROW(...)) AS x (列名, ...)
---     在查询里临时造一张小表 x，每个 ROW 是一行，括号里给各列起名。这里只写「订单订了什么」。
---   JOIN flights / room_types / ...
---     按编号去产品表取当时的价格。
---   JOIN (SELECT booking_id, COUNT(*) AS people FROM booking_travelers GROUP BY booking_id) t
---     先把每个订单的旅客数数出来（t.people），再按订单编号接上。
---   INSERT INTO ... SELECT ...
---     把 SELECT 算出来的每一行插进明细表，所以人数和小计都是算出来的，不会和价格对不上。
---   ORDER BY 让明细的编号按订单顺序分配，查看时更整齐。
 
--- 机票明细：只写（订单编号, 航班编号）。
--- 乘客数 = 这个订单的旅客数；小计 = 票价 × 乘客数。
 INSERT INTO flight_bookings (booking_id, flight_id, num_passengers, subtotal)
 SELECT x.booking_id, x.flight_id, t.people, f.price * t.people
   FROM (VALUES
-          ROW( 1,  1), ROW( 1,  2),   -- 订单 1：东京去程、回程
-          ROW( 4,  3), ROW( 4,  4),   -- 订单 4：巴厘岛去程、回程
-          ROW( 5,  3), ROW( 5,  4),   -- 订单 5：同一对航班
+          ROW( 1,  1), ROW( 1,  2),
+          ROW( 4,  3), ROW( 4,  4),
+          ROW( 5,  3), ROW( 5,  4),
           ROW( 7,  5),
           ROW( 9,  6),
-          ROW(10,  7), ROW(10,  8),   -- 订单 10：首尔去程、回程
+          ROW(10,  7), ROW(10,  8),
           ROW(11,  9),
           ROW(12,  9),
-          ROW(14, 10), ROW(14, 11),   -- 订单 14：日航东京去程、回程
+          ROW(14, 10), ROW(14, 11),
           ROW(15, 12),
           ROW(17, 13),
           ROW(18, 12),
           ROW(19, 13),
-          ROW(20, 14), ROW(20, 15),   -- 订单 20：巴厘岛去程、回程
+          ROW(20, 14), ROW(20, 15),
           ROW(23, 16),
           ROW(24, 16),
           ROW(25, 17),
@@ -450,21 +754,42 @@ SELECT x.booking_id, x.flight_id, t.people, f.price * t.people
           ROW(29, 18),
           ROW(31, 19),
           ROW(34, 20),
-          ROW(36, 21), ROW(36, 33),   -- 订单 36：12 月东京去程、回程
+          ROW(36, 21), ROW(36, 33),
           ROW(37, 25),
-          ROW(38, 26), ROW(38, 36),   -- 订单 38：12 月首尔去程、回程
+          ROW(38, 26), ROW(38, 36),
           ROW(39, 24),
-          ROW(40, 27)
+          ROW(40, 27),
+          ROW(41, 43), ROW(41, 44),
+          ROW(43, 41), ROW(43, 42),
+          ROW(45, 49), ROW(45, 50),
+          ROW(47, 45), ROW(47, 46),
+          ROW(49, 47), ROW(49, 48),
+          ROW(52, 53),
+          ROW(57, 56),
+          ROW(59, 54),
+          ROW(61, 55),
+          ROW(65, 51), ROW(65, 52)
        ) AS x (booking_id, flight_id)
-  JOIN flights f ON f.flight_id = x.flight_id                -- 取票价
+  JOIN flights f ON f.flight_id = x.flight_id
   JOIN (SELECT booking_id, COUNT(*) AS people FROM booking_travelers GROUP BY booking_id) t
-    ON t.booking_id = x.booking_id                           -- 取这个订单的旅客数
+    ON t.booking_id = x.booking_id
  ORDER BY x.booking_id, x.flight_id;
 
--- 酒店明细：写（订单编号, 房型编号, 入住日期, 退房日期, 间数）。
--- 小计 = 每晚价格 × 晚数 × 间数，晚数用 DATEDIFF(退房, 入住) 算。
--- 每间住得下的人数 × 间数 >= 旅客数（例如 3 口之家订 4 人的家庭房）。
--- 同时订了套餐的订单，酒店只订到套餐开始前，不和套餐的日子重叠。
+INSERT INTO flight_bookings (booking_id, flight_id, num_passengers, subtotal)
+SELECT x.booking_id, f.flight_id, t.people, f.price * t.people
+  FROM (VALUES
+          ROW(69, 'ID6640', '2026-12-25 07:00:00'), ROW(69, 'ID6641', '2026-12-30 10:00:00'),
+          ROW(70, 'CX776',  '2026-12-28 15:05:00'), ROW(70, 'CX777',  '2027-01-02 09:10:00'),
+          ROW(71, 'ID6870', '2026-12-19 06:20:00'), ROW(71, 'ID6871', '2026-12-24 10:00:00'),
+          ROW(72, 'QG712',  '2026-12-19 08:15:00'), ROW(72, 'QG713',  '2026-12-22 11:00:00'),
+          ROW(75, 'GA888',  '2027-01-08 23:00:00'), ROW(75, 'GA889',  '2027-01-15 10:45:00'),
+          ROW(76, 'GA880',  '2026-12-27 22:40:00'), ROW(76, 'GA881',  '2027-01-02 11:30:00')
+       ) AS x (booking_id, flight_no, depart_time)
+  JOIN flights f ON f.flight_no = x.flight_no AND f.depart_time = x.depart_time
+  JOIN (SELECT booking_id, COUNT(*) AS people FROM booking_travelers GROUP BY booking_id) t
+    ON t.booking_id = x.booking_id
+ ORDER BY x.booking_id, f.depart_time;
+
 INSERT INTO hotel_bookings (booking_id, room_type_id, check_in, check_out, num_rooms, subtotal)
 SELECT x.booking_id, x.room_type_id, x.check_in, x.check_out, x.num_rooms,
        rt.price_per_night * DATEDIFF(x.check_out, x.check_in) * x.num_rooms
@@ -493,14 +818,43 @@ SELECT x.booking_id, x.room_type_id, x.check_in, x.check_out, x.num_rooms,
           ROW(34,  5, '2026-11-05', '2026-11-10', 1),
           ROW(36,  2, '2026-12-17', '2026-12-20', 1),
           ROW(39,  9, '2026-12-18', '2026-12-19', 1),
-          ROW(40, 18, '2026-12-20', '2026-12-21', 1)
+          ROW(40, 18, '2026-12-20', '2026-12-21', 1),
+          ROW(42, 55, '2026-03-20', '2026-03-24', 1),
+          ROW(43, 31, '2026-05-13', '2026-05-14', 1),
+          ROW(45, 58, '2026-06-07', '2026-06-08', 1),
+          ROW(46, 59, '2026-06-04', '2026-06-05', 1),
+          ROW(47, 37, '2026-07-19', '2026-07-20', 1),
+          ROW(48, 38, '2026-07-24', '2026-07-27', 1),
+          ROW(50, 39, '2026-08-16', '2026-08-18', 1),
+          ROW(51, 40, '2026-08-20', '2026-08-24', 1),
+          ROW(52, 46, '2026-09-03', '2026-09-06', 1),
+          ROW(53, 55, '2026-09-17', '2026-09-18', 1),
+          ROW(54, 42, '2026-09-25', '2026-09-27', 1),
+          ROW(55, 43, '2026-09-25', '2026-09-28', 1),
+          ROW(56, 44, '2026-09-14', '2026-09-16', 1),
+          ROW(59, 49, '2026-10-15', '2026-10-19', 1),
+          ROW(60, 50, '2026-10-20', '2026-10-23', 1),
+          ROW(61, 54, '2026-11-06', '2026-11-10', 1),
+          ROW(62, 51, '2026-11-02', '2026-11-06', 1),
+          ROW(63, 52, '2026-11-20', '2026-11-23', 1),
+          ROW(64, 56, '2026-11-25', '2026-11-27', 1),
+          ROW(67, 32, '2026-03-05', '2026-03-08', 1),
+          ROW(68, 37, '2026-03-12', '2026-03-15', 1),
+          ROW(69, 32, '2026-12-29', '2026-12-30', 1),
+          ROW(70, 38, '2027-01-01', '2027-01-02', 1),
+          ROW(71, 39, '2026-12-23', '2026-12-24', 1),
+          ROW(72, 58, '2026-12-21', '2026-12-22', 1),
+          ROW(73, 57, '2026-12-17', '2026-12-18', 1),
+          ROW(75, 34, '2027-01-14', '2027-01-15', 1),
+          ROW(77, 45, '2026-12-24', '2026-12-27', 1),
+          ROW(78, 47, '2026-12-30', '2027-01-02', 1),
+          ROW(79, 59, '2026-12-18', '2026-12-19', 2),
+          ROW(81, 53, '2026-12-26', '2026-12-31', 1),
+          ROW(83, 43, '2026-12-20', '2026-12-23', 1)
        ) AS x (booking_id, room_type_id, check_in, check_out, num_rooms)
-  JOIN room_types rt ON rt.room_type_id = x.room_type_id     -- 取每晚价格
+  JOIN room_types rt ON rt.room_type_id = x.room_type_id
  ORDER BY x.booking_id;
 
--- 套餐明细：只写（订单编号, 出发日期编号）。
--- 人数 = 这个订单的旅客数；小计 = 套餐每人价格 × 人数。
--- 价格在套餐表里，所以要先从出发日期找到套餐（两次 JOIN）。
 INSERT INTO package_bookings (booking_id, schedule_id, num_people, subtotal)
 SELECT x.booking_id, x.schedule_id, t.people, p.base_price * t.people
   FROM (VALUES
@@ -523,16 +877,39 @@ SELECT x.booking_id, x.schedule_id, t.people, p.base_price * t.people
           ROW(36,  3),
           ROW(38, 18),
           ROW(39,  6),
-          ROW(40, 15)
+          ROW(40, 15),
+          ROW(41, 26),
+          ROW(43, 25),
+          ROW(44, 25),
+          ROW(45, 29),
+          ROW(46, 29),
+          ROW(47, 27),
+          ROW(49, 28),
+          ROW(50, 28),
+          ROW(53, 30),
+          ROW(57, 31),
+          ROW(58, 31),
+          ROW(65, 32),
+          ROW(66, 32),
+          ROW(69, 33),
+          ROW(70, 37),
+          ROW(71, 39),
+          ROW(72, 41),
+          ROW(73, 43),
+          ROW(74, 45),
+          ROW(75, 35),
+          ROW(76, 47),
+          ROW(79, 41),
+          ROW(80, 39),
+          ROW(82, 48),
+          ROW(84, 38)
        ) AS x (booking_id, schedule_id)
-  JOIN package_schedules s ON s.schedule_id = x.schedule_id  -- 出发日期 → 属于哪个套餐
-  JOIN tour_packages p     ON p.package_id = s.package_id    -- 套餐 → 每人价格
+  JOIN package_schedules s ON s.schedule_id = x.schedule_id
+  JOIN tour_packages p     ON p.package_id = s.package_id
   JOIN (SELECT booking_id, COUNT(*) AS people FROM booking_travelers GROUP BY booking_id) t
-    ON t.booking_id = x.booking_id                           -- 取这个订单的旅客数
+    ON t.booking_id = x.booking_id
  ORDER BY x.booking_id;
 
--- 订单总额 = 这个订单在三张明细表里的 subtotal 之和。
--- 三个括号是三个子查询，各自算一张明细表的合计；某个订单没有某种明细时 SUM 是 NULL，用 COALESCE 换成 0。
 UPDATE bookings b
    SET b.total_amount =
          (SELECT COALESCE(SUM(subtotal), 0) FROM flight_bookings  WHERE booking_id = b.booking_id)
@@ -540,15 +917,6 @@ UPDATE bookings b
        + (SELECT COALESCE(SUM(subtotal), 0) FROM package_bookings WHERE booking_id = b.booking_id);
 
 
--- =====================================================================
--- 付款 41 条：金额直接取订单总额
--- =====================================================================
--- 临时表 x 的每行依次是：订单编号、付款方式、结果、付款时间；金额从 bookings 取 total_amount。
--- 规律：
---   confirmed 和 completed 的订单都有一条成功付款；5、18、34 号先失败一次，几分钟后再成功。
---   取消的订单分三种：付款失败后超时（3、17、28），没付款就超时（12、32，所以这里没有它们），
---   付款成功后客户自己取消（6、23、37）。
--- ORDER BY x.paid_at 让付款编号按时间先后分配。
 INSERT INTO payments (booking_id, amount, method, status, paid_at)
 SELECT x.booking_id, b.total_amount, x.method, x.status, x.paid_at
   FROM (VALUES
@@ -592,39 +960,82 @@ SELECT x.booking_id, b.total_amount, x.method, x.status, x.paid_at
           ROW(37, 'ewallet',  'success', '2026-10-14 10:03:00'),
           ROW(38, 'card',     'success', '2026-11-03 09:20:00'),
           ROW(39, 'ewallet',  'success', '2026-11-10 20:44:00'),
-          ROW(40, 'card',     'success', '2026-11-20 13:05:00')
+          ROW(40, 'card',     'success', '2026-11-20 13:05:00'),
+          ROW(41, 'card',     'success', '2026-03-02 10:16:00'),
+          ROW(42, 'card',     'success', '2026-03-12 15:44:00'),
+          ROW(43, 'ewallet',  'success', '2026-04-20 19:08:00'),
+          ROW(44, 'card',     'failed',  '2026-04-28 08:34:00'),
+          ROW(45, 'transfer', 'success', '2026-05-10 13:41:00'),
+          ROW(46, 'card',     'success', '2026-05-18 09:49:00'),
+          ROW(47, 'card',     'failed',  '2026-06-01 20:18:00'),
+          ROW(47, 'ewallet',  'success', '2026-06-01 20:22:00'),
+          ROW(48, 'card',     'success', '2026-06-20 11:04:00'),
+          ROW(49, 'ewallet',  'success', '2026-07-05 14:38:00'),
+          ROW(50, 'transfer', 'success', '2026-07-12 10:26:00'),
+          ROW(51, 'card',     'success', '2026-07-25 18:24:00'),
+          ROW(52, 'card',     'success', '2026-08-03 09:14:00'),
+          ROW(53, 'ewallet',  'success', '2026-08-15 16:48:00'),
+          ROW(55, 'ewallet',  'success', '2026-09-02 08:28:00'),
+          ROW(56, 'card',     'success', '2026-09-10 21:34:00'),
+          ROW(57, 'ewallet',  'success', '2026-09-20 10:53:00'),
+          ROW(58, 'card',     'success', '2026-09-24 19:03:00'),
+          ROW(59, 'transfer', 'success', '2026-09-30 13:37:00'),
+          ROW(60, 'card',     'success', '2026-10-05 09:44:00'),
+          ROW(61, 'card',     'success', '2026-10-10 17:09:00'),
+          ROW(62, 'ewallet',  'success', '2026-10-18 11:28:00'),
+          ROW(63, 'card',     'success', '2026-11-02 14:04:00'),
+          ROW(64, 'card',     'success', '2026-11-15 10:34:00'),
+          ROW(65, 'card',     'success', '2026-01-08 09:19:00'),
+          ROW(66, 'ewallet',  'success', '2026-01-12 20:43:00'),
+          ROW(67, 'card',     'success', '2026-02-14 12:34:00'),
+          ROW(68, 'card',     'success', '2026-02-20 16:14:00'),
+          ROW(69, 'card',     'success', '2026-12-01 10:25:00'),
+          ROW(70, 'ewallet',  'success', '2026-12-02 19:48:00'),
+          ROW(71, 'card',     'success', '2026-12-03 08:59:00'),
+          ROW(72, 'transfer', 'success', '2026-12-04 13:52:00'),
+          ROW(73, 'card',     'failed',  '2026-12-05 10:04:00'),
+          ROW(73, 'transfer', 'success', '2026-12-05 10:21:00'),
+          ROW(74, 'ewallet',  'success', '2026-12-06 21:13:00'),
+          ROW(75, 'card',     'success', '2026-12-07 15:29:00'),
+          ROW(76, 'card',     'success', '2026-12-08 11:50:00'),
+          ROW(77, 'card',     'success', '2026-12-09 09:09:00'),
+          ROW(78, 'ewallet',  'success', '2026-12-10 20:03:00'),
+          ROW(79, 'transfer', 'success', '2026-12-11 15:12:00'),
+          ROW(80, 'card',     'failed',  '2026-12-12 18:34:00'),
+          ROW(81, 'card',     'success', '2026-12-12 21:19:00'),
+          ROW(82, 'ewallet',  'success', '2026-12-13 10:43:00'),
+          ROW(83, 'ewallet',  'success', '2026-12-14 09:33:00'),
+          ROW(84, 'card',     'success', '2026-12-14 11:04:00')
        ) AS x (booking_id, method, status, paid_at)
-  JOIN bookings b ON b.booking_id = x.booking_id             -- 取订单总额作为付款金额
+  JOIN bookings b ON b.booking_id = x.booking_id
  ORDER BY x.paid_at;
 
 
--- =====================================================================
--- 评价 9 条
--- =====================================================================
--- 每行依次是：客户、套餐、评分、评论、评价时间。
--- 每条都来自这个客户 completed 的套餐订单，评价时间在行程结束之后（和触发器的规则一致）。
--- 故意不给 Andi（订单 9，套餐 3）写评价：用测试账号登录就能试「写评价」，
--- 套餐 3 也能看到没有评价时页面的样子。
 INSERT INTO reviews (user_id, package_id, rating, comment, created_at) VALUES
-  ( 4, 2, 5, 'Great family trip. The guide in Ubud was very patient with our son.',        '2026-02-18 20:10:00'),  -- Budi，订单 4
-  (14, 4, 4, 'Well organised. Sentosa was the highlight; the hotel was a bit far from the MRT.', '2026-03-10 09:30:00'),  -- Kevin，订单 7
-  ( 3, 1, 5, 'Mount Fuji was clear and beautiful. Worth every rupiah.',                    '2026-03-26 19:45:00'),  -- Siti，订单 8
-  ( 7, 6, 4, 'The palaces and Nami Island were lovely. Day 4 felt rushed.',                '2026-04-10 21:00:00'),  -- Rizky，订单 10
-  (12, 5, 4, 'The cooking class was the best part. Very hot weather though.',              '2026-06-24 08:15:00'),  -- Indah，订单 15
-  ( 9, 5, 3, 'Good food, but the floating market was too crowded.',                       '2026-06-25 12:40:00'),  -- Hendra，订单 18
-  (13, 8, 5, 'Perfect honeymoon. The Blue Mountains trip was amazing.',                    '2026-08-15 10:00:00'),  -- Yusuf，订单 24
-  (11, 7, 4, 'Short but fun weekend. Batu Caves has a lot of stairs!',                     '2026-08-25 17:20:00'),  -- Fajar，订单 25
-  ( 7, 7, 3, 'OK for a weekend. The hotel breakfast could be better.',                     '2026-08-26 22:05:00');  -- Rizky，订单 26
+  ( 4, 2, 5, 'Great family trip. The guide in Ubud was very patient with our son.',        '2026-02-18 20:10:00'),
+  (14, 4, 4, 'Well organised. Sentosa was the highlight; the hotel was a bit far from the MRT.', '2026-03-10 09:30:00'),
+  ( 3, 1, 5, 'Mount Fuji was clear and beautiful. Worth every rupiah.',                    '2026-03-26 19:45:00'),
+  ( 7, 6, 4, 'The palaces and Nami Island were lovely. Day 4 felt rushed.',                '2026-04-10 21:00:00'),
+  (12, 5, 4, 'The cooking class was the best part. Very hot weather though.',              '2026-06-24 08:15:00'),
+  ( 9, 5, 3, 'Good food, but the floating market was too crowded.',                       '2026-06-25 12:40:00'),
+  (13, 8, 5, 'Perfect honeymoon. The Blue Mountains trip was amazing.',                    '2026-08-15 10:00:00'),
+  (11, 7, 4, 'Short but fun weekend. Batu Caves has a lot of stairs!',                     '2026-08-25 17:20:00'),
+  ( 7, 7, 3, 'OK for a weekend. The hotel breakfast could be better.',                     '2026-08-26 22:05:00'),
+  ( 9, 16, 4, 'Tokyo in winter is lovely. The illuminations in Roppongi were a nice surprise.', '2026-01-29 20:15:00'),
+  ( 3, 16, 5, 'Our second trip with TravelGo, and everything ran on time again.',          '2026-01-30 11:30:00'),
+  (17, 10, 5, 'Kyoto was magical. Fushimi Inari early in the morning had almost no crowds.', '2026-04-09 20:30:00'),
+  (18,  9, 5, 'Snorkelling with turtles at Gili Trawangan was the highlight of my year.',  '2026-05-20 09:15:00'),
+  ( 3, 13, 5, 'Very well organised. The guide made sure my mother was comfortable all the way.', '2026-06-09 12:05:00'),
+  (20, 13, 4, 'Bromo at sunrise is unforgettable. The 3 a.m. jeep ride is cold, bring a jacket.', '2026-06-10 18:40:00'),
+  (21, 11, 4, 'Victoria Peak at night was beautiful. Lots of walking, so wear good shoes.', '2026-07-22 21:00:00'),
+  (23, 12, 5, 'Seeing Komodo dragons up close and the view from Padar were worth the trip.', '2026-08-19 08:30:00'),
+  ( 9, 12, 4, 'Amazing scenery. The boat cabin was small but clean.',                      '2026-08-20 19:20:00'),
+  (14, 14, 3, 'Nice islands, but the speedboat was late on the way back.',                 '2026-09-22 10:10:00'),
+  (29, 15, 5, 'Kelingking Beach looks even better in person. Great value for three days.', '2026-10-13 16:45:00'),
+  (12, 15, 4, 'Beautiful cliffs and clear water. The roads on Nusa Penida are bumpy.',     '2026-10-14 09:00:00');
 
 
--- =====================================================================
--- 按订单重算剩余座位和剩余名额
--- =====================================================================
--- 剩余 = 总数 - 所有未取消订单占用的数量（取消的订单不占座）。
--- 子查询对每个航班 / 每期出发日期单独算一次占用数；没有订单时 SUM 是 NULL，用 COALESCE 换成 0。
--- 有了触发器以后，剩余数由触发器实时维护；这里是因为导入时还没有触发器，才需要一次性算好。
 
--- 航班：剩余座位 = 总座位 - 未取消订单的乘客数之和
 UPDATE flights f
    SET f.available_seats = f.total_seats - (
          SELECT COALESCE(SUM(fb.num_passengers), 0)
@@ -632,7 +1043,6 @@ UPDATE flights f
            JOIN bookings b ON b.booking_id = fb.booking_id
           WHERE fb.flight_id = f.flight_id AND b.status <> 'cancelled');
 
--- 套餐出发日期：剩余名额 = 总名额 - 未取消订单的人数之和
 UPDATE package_schedules s
    SET s.available_slots = s.total_slots - (
          SELECT COALESCE(SUM(pb.num_people), 0)
@@ -641,14 +1051,6 @@ UPDATE package_schedules s
           WHERE pb.schedule_id = s.schedule_id AND b.status <> 'cancelled');
 
 
--- =====================================================================
--- 图片：目的地、酒店、套餐的封面图
--- =====================================================================
--- 图片文件放在 backend/static/images/，数据库里只存访问地址；后端把 static/ 挂在 /static 下，
--- 浏览器按地址直接取文件（开发时经过前端 vite.config.js 的 /static 代理）。
--- 30 条数据各有一张图（1200×800 JPG），命名规则：dest-编号-城市.jpg、hotel-编号-名称.jpg、pkg-编号-名称.jpg。
--- 雅加达那张是 AI 生成的，其余 29 张来自 Unsplash，每张的出处见 backend/static/images/CREDITS.md。
--- CASE 按编号给每一行选文件名，一张表只要一条 UPDATE。
 
 UPDATE destinations SET image_url = CONCAT('/static/images/', CASE destination_id
   WHEN  1 THEN 'dest-01-jakarta.jpg'
@@ -661,6 +1063,10 @@ UPDATE destinations SET image_url = CONCAT('/static/images/', CASE destination_i
   WHEN  8 THEN 'dest-08-bangkok.jpg'
   WHEN  9 THEN 'dest-09-seoul.jpg'
   WHEN 10 THEN 'dest-10-sydney.jpg'
+  WHEN 11 THEN 'dest-11-lombok.jpg'
+  WHEN 12 THEN 'dest-12-osaka.jpg'
+  WHEN 13 THEN 'dest-13-hong-kong.jpg'
+  WHEN 14 THEN 'dest-14-labuan-bajo.jpg'
 END);
 
 UPDATE hotels SET image_url = CONCAT('/static/images/', CASE hotel_id
@@ -676,6 +1082,51 @@ UPDATE hotels SET image_url = CONCAT('/static/images/', CASE hotel_id
   WHEN 10 THEN 'hotel-10-darling-harbour.jpg'
   WHEN 11 THEN 'hotel-11-thamrin-city.jpg'
   WHEN 12 THEN 'hotel-12-surabaya-grand.jpg'
+  WHEN 13 THEN 'hotel-13-senggigi-bay-villas.jpg'
+  WHEN 14 THEN 'hotel-14-namba-garden.jpg'
+  WHEN 15 THEN 'hotel-15-harbour-lights.jpg'
+  WHEN 16 THEN 'hotel-16-komodo-bay-resort.jpg'
+  WHEN 17 THEN 'hotel-17-prawirotaman-boutique.jpg'
+  WHEN 18 THEN 'hotel-18-orchard-residence.jpg'
+  WHEN 19 THEN 'hotel-19-klcc-skyline.jpg'
+  WHEN 20 THEN 'hotel-20-chao-phraya-riverside.jpg'
+  WHEN 21 THEN 'hotel-21-hongdae-stay.jpg'
+  WHEN 22 THEN 'hotel-22-bondi-beach.jpg'
+  WHEN 23 THEN 'hotel-23-sudirman-park.jpg'
+  WHEN 24 THEN 'hotel-24-gubeng-business.jpg'
+  WHEN 25 THEN 'hotel-25-kemang-garden.jpg'
+  WHEN 26 THEN 'hotel-26-ancol-seaside.jpg'
+  WHEN 27 THEN 'hotel-27-ginza-crown.jpg'
+  WHEN 28 THEN 'hotel-28-shibuya-capsule.jpg'
+  WHEN 29 THEN 'hotel-29-seminyak-sunset.jpg'
+  WHEN 30 THEN 'hotel-30-nusa-dua-grand.jpg'
+  WHEN 31 THEN 'hotel-31-sanur-bungalows.jpg'
+  WHEN 32 THEN 'hotel-32-tugu-heritage.jpg'
+  WHEN 33 THEN 'hotel-33-borobudur-hillside.jpg'
+  WHEN 34 THEN 'hotel-34-tunjungan-plaza.jpg'
+  WHEN 35 THEN 'hotel-35-juanda-airport.jpg'
+  WHEN 36 THEN 'hotel-36-sentosa-beach.jpg'
+  WHEN 37 THEN 'hotel-37-chinatown-heritage.jpg'
+  WHEN 38 THEN 'hotel-38-petaling-street.jpg'
+  WHEN 39 THEN 'hotel-39-bangsar-park.jpg'
+  WHEN 40 THEN 'hotel-40-silom-garden.jpg'
+  WHEN 41 THEN 'hotel-41-siam-square.jpg'
+  WHEN 42 THEN 'hotel-42-gangnam-tower.jpg'
+  WHEN 43 THEN 'hotel-43-insadong-hanok.jpg'
+  WHEN 44 THEN 'hotel-44-circular-quay.jpg'
+  WHEN 45 THEN 'hotel-45-surry-hills.jpg'
+  WHEN 46 THEN 'hotel-46-kuta-lombok-surf.jpg'
+  WHEN 47 THEN 'hotel-47-gili-beach-house.jpg'
+  WHEN 48 THEN 'hotel-48-mataram-city.jpg'
+  WHEN 49 THEN 'hotel-49-umeda-sky.jpg'
+  WHEN 50 THEN 'hotel-50-shinsaibashi-boutique.jpg'
+  WHEN 51 THEN 'hotel-51-osaka-bay.jpg'
+  WHEN 52 THEN 'hotel-52-causeway-bay.jpg'
+  WHEN 53 THEN 'hotel-53-central-peak.jpg'
+  WHEN 54 THEN 'hotel-54-mong-kok-inn.jpg'
+  WHEN 55 THEN 'hotel-55-labuan-bajo-harbour.jpg'
+  WHEN 56 THEN 'hotel-56-pink-beach-lodge.jpg'
+  WHEN 57 THEN 'hotel-57-flores-hilltop.jpg'
 END);
 
 UPDATE tour_packages SET image_url = CONCAT('/static/images/', CASE package_id
@@ -687,4 +1138,12 @@ UPDATE tour_packages SET image_url = CONCAT('/static/images/', CASE package_id
   WHEN 6 THEN 'pkg-06-seoul-seasons.jpg'
   WHEN 7 THEN 'pkg-07-kuala-lumpur-weekend.jpg'
   WHEN 8 THEN 'pkg-08-sydney-harbour-explorer.jpg'
+  WHEN 9 THEN 'pkg-09-lombok-gili-islands.jpg'
+  WHEN 10 THEN 'pkg-10-osaka-kyoto.jpg'
+  WHEN 11 THEN 'pkg-11-hong-kong-city-lights.jpg'
+  WHEN 12 THEN 'pkg-12-komodo-sailing.jpg'
+  WHEN 13 THEN 'pkg-13-bromo-sunrise.jpg'
+  WHEN 14 THEN 'pkg-14-thousand-islands.jpg'
+  WHEN 15 THEN 'pkg-15-nusa-penida.jpg'
+  WHEN 16 THEN 'pkg-16-tokyo-nights.jpg'
 END);

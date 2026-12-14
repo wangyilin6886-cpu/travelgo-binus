@@ -1,11 +1,3 @@
-<!--
-  PackageEdit.vue —— 编辑套餐和它的出发日期（地址 /admin/packages/:id）
-  上面是套餐表单（目的地、名称、天数、价格、简介、行程、图片），点 Save 保存；
-  下面是出发日期子表（开始、结束、总名额、已售、剩余名额只读），在弹窗里新增或修改，也可以删除。
-  新增时结束日期默认 = 开始日期 + 天数 - 1；
-  修改总名额时，数据库触发器让剩余名额跟着加减；改得比已售还少会被 CHECK 约束拒绝（400）；
-  被订过的出发日期不能删除（409）。
--->
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -31,7 +23,6 @@ const loading = ref(true)
 const destinations = ref([])
 const schedules = ref([])
 
-// ---------- 套餐表单 ----------
 const formRef = ref()
 const form = reactive({
   destination_id: null,
@@ -88,13 +79,11 @@ async function savePackage() {
     })
     ElMessage.success('Package saved')
   } catch {
-    // http.js 已提示
   } finally {
     saving.value = false
   }
 }
 
-// ---------- 出发日期弹窗 ----------
 const scheduleDialog = ref(false)
 const scheduleEditingId = ref(null)
 const scheduleForm = reactive({ start_date: '', end_date: '', total_slots: 15 })
@@ -105,16 +94,12 @@ function openSchedule(row) {
   if (row) {
     Object.assign(scheduleForm, { start_date: row.start_date, end_date: row.end_date, total_slots: row.total_slots })
   } else {
-    // 新增时默认 30 天后出发，结束日期按天数算
     const start = addDays(today(), 30)
     Object.assign(scheduleForm, { start_date: start, end_date: addDays(start, form.duration_days - 1), total_slots: 15 })
   }
   scheduleDialog.value = true
 }
 
-// 用户在日期选择器里改了开始日期，结束日期自动跟着变：开始日期 + 天数 - 1。
-// 用选择器的 @change 事件而不是 watch：打开已有出发日期时填表也会改 start_date，
-// 用 watch 的话会把数据库里的结束日期覆盖掉；@change 只在用户手动选择时触发。
 function onStartChange(start) {
   if (start) scheduleForm.end_date = addDays(start, form.duration_days - 1)
 }
@@ -136,7 +121,6 @@ async function saveSchedule() {
     scheduleDialog.value = false
     load()
   } catch {
-    // 总名额少于已售（400）等，http.js 已提示
   } finally {
     savingSchedule.value = false
   }
@@ -149,7 +133,6 @@ async function removeSchedule(row) {
     ElMessage.success('Departure deleted')
     load()
   } catch {
-    // 被订过时返回 409
   }
 }
 </script>

@@ -1,10 +1,3 @@
-<!--
-  Packages.vue —— 套餐管理（地址 /admin/packages）
-  评分要求的「数据录入」界面之一。
-  表格列出全部套餐：名称、目的地、天数、每人价格、出发日期期数、启用开关；可以按名称或城市搜索。
-  Add package 弹窗新建套餐（目的地、名称、天数、价格、简介、行程、图片），建好后进入编辑页添加出发日期；
-  Edit 进入编辑页（/admin/packages/:id）。套餐不能删除，只能停用。
--->
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -39,7 +32,6 @@ onMounted(async () => {
   destinations.value = await adminDestinations().catch(() => [])
 })
 
-// ---------- 新增套餐弹窗 ----------
 const dialog = ref(false)
 const saving = ref(false)
 const formRef = ref()
@@ -82,7 +74,6 @@ async function save() {
     dialog.value = false
     router.push(`/admin/packages/${pkg.package_id}`)
   } catch {
-    // http.js 已提示
   } finally {
     saving.value = false
   }

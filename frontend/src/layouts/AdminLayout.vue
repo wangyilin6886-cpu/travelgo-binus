@@ -1,10 +1,3 @@
-<!--
-  AdminLayout.vue —— 后台布局：所有后台页面外面的「框」
-  左边是菜单（Dashboard、目的地、酒店、航班、套餐、订单、用户、评价、报表），
-  右边上方是标题栏（当前页面名、管理员名字、回前台、退出），
-  右边下方的 <RouterView /> 显示当前后台页面。
-  路由里后台页面都是 /admin 的子路由，所以都显示在这个布局里面（见 router/index.js）。
--->
 <script setup>
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -25,7 +18,6 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-// 菜单项：地址、显示文字、图标
 const MENU = [
   { path: '/admin', label: 'Dashboard', icon: DataLine },
   { path: '/admin/destinations', label: 'Destinations', icon: Location },
@@ -38,8 +30,6 @@ const MENU = [
   { path: '/admin/reports', label: 'Reports', icon: Histogram },
 ]
 
-// 当前该高亮哪个菜单项：/admin/hotels/3 这种详情页也高亮「Hotels」。
-// 从最长的地址开始找，第一个能匹配当前地址开头的就是它（/admin 放最后，避免什么都匹配到它）
 const activeMenu = computed(() => {
   const match = [...MENU]
     .sort((a, b) => b.path.length - a.path.length)
@@ -54,14 +44,11 @@ function logout() {
 </script>
 
 <template>
-  <!-- el-container：Element Plus 的布局容器；el-aside 是侧边栏，el-header 是顶栏，el-main 是主内容 -->
   <el-container class="admin">
     <el-aside width="220px" class="aside no-print">
       <div class="logo">TravelGo <span>Admin</span></div>
-      <!-- el-menu：菜单。router 属性表示点击菜单项时跳到它的 index（这里就是地址）；default-active 是高亮项 -->
       <el-menu :default-active="activeMenu" router background-color="#1f2d3d" text-color="#bfcbd9" active-text-color="#409eff">
         <el-menu-item v-for="m in MENU" :key="m.path" :index="m.path">
-          <!-- component :is：按变量动态显示组件，这里是每个菜单项各自的图标 -->
           <el-icon><component :is="m.icon" /></el-icon>
           <span>{{ m.label }}</span>
         </el-menu-item>
@@ -70,7 +57,6 @@ function logout() {
 
     <el-container>
       <el-header class="header no-print">
-        <!-- 当前页面的名字，取自路由 meta.title -->
         <strong>{{ route.meta.title }}</strong>
         <div class="right">
           <span class="muted">{{ auth.user?.full_name }}</span>
@@ -107,7 +93,6 @@ function logout() {
   font-weight: 400;
   color: #bfcbd9;
 }
-/* 去掉菜单右边默认的白色边线 */
 .aside :deep(.el-menu) {
   border-right: none;
 }

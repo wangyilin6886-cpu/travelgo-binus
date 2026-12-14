@@ -1,13 +1,3 @@
-<!--
-  PackageDetail.vue —— 套餐详情页（地址 /packages/1）
-  上面是大图，城市和套餐名称压在图上；
-  下面两栏：
-    左边：一排要点（评分、天数、几人订过、几期可选）→ 简介 → 每天的行程（Day 1、Day 2… 竖着连成一条线）
-          → 评价：顶部是大号平均分 + 5 星到 1 星的分布条（后端返回 rating_counts），下面是评价列表（分页）；
-    右边：预订卡片，滚动时一直在：出发日期做成可以点选的卡片（显示剩余名额，名额为 0 的不能选、
-          少于 3 个标红）、人数、总价 = 每人价格 × 人数、加入行程。
-  出发日期只列出今天以后的（报告 Q5）。
--->
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -36,33 +26,25 @@ const cart = useCartStore()
 
 const pkg = ref(null)
 const loading = ref(true)
-const scheduleId = ref(null)   // 选中的出发日期编号
-const people = ref(2)          // 人数
+const scheduleId = ref(null)
+const people = ref(2)
 
-// 评价列表和分页
 const reviews = ref([])
 const reviewTotal = ref(0)
 const reviewPage = ref(1)
 const reviewSize = 5
 
-// 行程是多行文本，一天一行；拆成数组，空行去掉；
-// 行程文字本身以「Day 1: 」开头时去掉这个前缀，避免和左边的 Day 1 重复
 const days = computed(() =>
   (pkg.value?.itinerary || '')
     .split('\n')
     .map((s) => s.trim().replace(/^Day\s*\d+\s*:\s*/i, ''))
     .filter(Boolean),
 )
-// 当前选中的那一期
 const schedule = computed(() => pkg.value?.schedules.find((s) => s.schedule_id === scheduleId.value))
-// 选中那一期的名额够不够这么多人
 const enoughSlots = computed(() => !schedule.value || schedule.value.available_slots >= people.value)
-// 这一期是不是已经在购物车里（按钮显示 Added）
 const inCart = computed(() => cart.packages.some((x) => x.schedule_id === scheduleId.value))
-// 还有名额的期数（要点那一排显示「N departures」）
 const openDepartures = computed(() => pkg.value?.schedules.filter((s) => s.available_slots > 0).length || 0)
 
-// 分布条的长度：这个星级的条数占全部评价的百分比
 const barWidth = (count) => `${pkg.value.review_count ? (count / pkg.value.review_count) * 100 : 0}%`
 
 async function loadReviews() {
@@ -78,7 +60,6 @@ async function loadReviews() {
 onMounted(async () => {
   try {
     pkg.value = await getPackage(route.params.id)
-    // 默认选中第一个还有名额的出发日期
     scheduleId.value = pkg.value.schedules.find((s) => s.available_slots > 0)?.schedule_id ?? null
   } finally {
     loading.value = false
@@ -111,7 +92,6 @@ function add() {
     <template v-else-if="pkg">
       <RouterLink to="/packages" class="back"><el-icon><ArrowLeft /></el-icon>All tour packages</RouterLink>
 
-      <!-- ========== 大图 + 压在图上的名称 ========== -->
       <div class="hero">
         <CoverImage :src="pkg.image_url" :text="pkg.title" height="380px" />
         <div class="hero-shade" />
@@ -122,9 +102,7 @@ function add() {
       </div>
 
       <div class="layout">
-        <!-- ========== 左边 ========== -->
         <div class="main">
-          <!-- 一排要点 -->
           <div class="facts surface">
             <div class="fact">
               <span class="icon-circle"><el-icon><StarFilled /></el-icon></span>
@@ -163,7 +141,6 @@ function add() {
 
           <section class="card surface">
             <h3>Itinerary</h3>
-            <!-- ol：有序列表。每天一个圆形序号，序号之间用竖线连起来（竖线是 li 的 ::before 画的） -->
             <ol class="itinerary">
               <li v-for="(d, i) in days" :key="i">
                 <span class="day-no">{{ i + 1 }}</span>
@@ -177,7 +154,6 @@ function add() {
 
           <section class="card surface">
             <h3>Reviews</h3>
-            <!-- 评分汇总：左边大号平均分，右边 5 根分布条 -->
             <div v-if="pkg.review_count" class="review-summary">
               <div class="big-score">
                 <strong>{{ Number(pkg.avg_rating).toFixed(1) }}</strong>
@@ -218,13 +194,11 @@ function add() {
           </section>
         </div>
 
-        <!-- ========== 右边：预订卡片，滚动时贴在顶部（sticky） ========== -->
         <aside class="book surface">
           <PriceTag :value="pkg.base_price" prefix="from" unit="/ person" size="lg" />
 
           <h4>Choose a departure</h4>
           <div v-if="pkg.schedules.length" class="dates">
-            <!-- 每一期一张小卡片：选中的主色描边；名额为 0 的禁用 -->
             <button
               v-for="s in pkg.schedules"
               :key="s.schedule_id"
@@ -283,7 +257,6 @@ function add() {
   font-weight: 600;
 }
 
-/* ---------- 大图 ---------- */
 .hero {
   position: relative;
   border-radius: var(--tg-radius-lg);
@@ -309,7 +282,6 @@ function add() {
   letter-spacing: -0.02em;
 }
 
-/* ---------- 两栏 ---------- */
 .layout {
   display: grid;
   grid-template-columns: 1fr 360px;
@@ -323,7 +295,6 @@ function add() {
   min-width: 0;
 }
 
-/* 一排要点：四格 */
 .facts {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -348,9 +319,8 @@ function add() {
   color: #475467;
 }
 
-/* ---------- 行程：竖着的时间线 ---------- */
 .itinerary {
-  list-style: none; /* 去掉有序列表自带的 1. 2. 3. */
+  list-style: none;
   margin: 0;
   padding: 0;
 }
@@ -360,7 +330,6 @@ function add() {
   gap: 14px;
   padding-bottom: 18px;
 }
-/* 连接线：从这一天的圆圈下面画到下一天的圆圈；最后一天不画 */
 .itinerary li:not(:last-child)::before {
   content: '';
   position: absolute;
@@ -392,7 +361,6 @@ function add() {
   line-height: 1.6;
 }
 
-/* ---------- 评价 ---------- */
 .review-summary {
   display: flex;
   gap: 28px;
@@ -437,7 +405,6 @@ function add() {
 .star {
   color: #f5a623;
 }
-/* 分布条：浅灰底，里面一段主色，长度是这个星级的占比 */
 .bar {
   flex: 1;
   height: 8px;
@@ -484,7 +451,6 @@ function add() {
   line-height: 1.6;
 }
 
-/* ---------- 预订卡片 ---------- */
 .book {
   position: sticky;
   top: calc(var(--tg-header-height) + 16px);
@@ -515,7 +481,7 @@ function add() {
   transition: all 0.15s;
 }
 .date-card:hover:not(:disabled) {
-  border-color: var(--el-color-primary-light-5); /* main.css 里定义的浅一号主色 */
+  border-color: var(--el-color-primary-light-5);
 }
 .date-card.active {
   border-color: var(--tg-primary);

@@ -1,9 +1,3 @@
-# =====================================================================
-# tests/test_admin_flights.py —— 后台：航班列表筛选、新增、修改（触发器调整剩余座位）、停用、删除
-#
-# 运行：.venv\Scripts\python -m tests.test_admin_flights
-# 测试数据（结束时只删除这些）：航班 GA9901 / GA9902 / GA9903，护照号以 ZZTF 开头的旅客和他们的订单。
-# =====================================================================
 
 import asyncio
 from datetime import datetime, timedelta
@@ -30,7 +24,7 @@ async def snapshot():
 
 async def main():
     if (await q("""SELECT (SELECT COUNT(*) FROM flights WHERE flight_no IN ('GA9901', 'GA9902', 'GA9903'))
-                        + (SELECT COUNT(*) FROM travelers WHERE passport_no LIKE :p)""", p=PREFIX + "%"))[0][0]:
+                        + (SELECT COUNT(*) FROM travelers WHERE passport_no LIKE %(p)s)""", p=PREFIX + "%"))[0][0]:
         await abort("test flights / travelers already exist")
     before = await snapshot()
     print("snapshot before:", before)
@@ -46,13 +40,11 @@ async def main():
             ADM = await login(c, *ADMIN)
             CUS = await login(c, *ANDI)
 
-            # ---------- 权限 ----------
             check("no token, list -> 401", await c.get("/api/admin/flights"), 401)
             check("customer, list -> 403", await c.get("/api/admin/flights", headers=CUS), 403)
             check("customer, PATCH status -> 403", await c.patch("/api/admin/flights/20/status", headers=CUS, json={"is_active": False}), 403)
             check("customer, POST -> 403", await c.post("/api/admin/flights", headers=CUS, json=f1), 403)
 
-            # ---------- 列表和筛选 ----------
             r = check("list, page 1", await c.get("/api/admin/flights", headers=ADM), 200, False)
             page = r.json()
             items = page["items"]
@@ -76,7 +68,6 @@ async def main():
             check("bad date -> 422", await c.get("/api/admin/flights?date=05/11/2026", headers=ADM), 422, False)
             check("size 101 -> 422", await c.get("/api/admin/flights?size=101", headers=ADM), 422, False)
 
-            # ---------- 新增 ----------
             r = check("create GA9901", await c.post("/api/admin/flights", headers=ADM, json=f1), 201)
             n1 = r.json()
             id1 = n1.get("flight_id")
@@ -93,7 +84,6 @@ async def main():
             verify("  message", r.json().get("detail") == "Flight number must start with the airline code GA")
             past = datetime.now() - timedelta(days=1)
             check("departure in the past -> 400", await c.post("/api/admin/flights", headers=ADM, json={**f1, "depart_time": iso(past), "arrive_time": iso(past + timedelta(hours=2))}), 400)
-            # 下面两条交给数据库的 CHECK 约束检查，core/errors.py 把 3819 翻译成 400 + 对应的提示
             r = check("arrival before departure -> 400 (CHECK)", await c.post("/api/admin/flights", headers=ADM, json={**f1, "flight_no": "GA9903", "arrive_time": iso(d1 - timedelta(hours=1))}), 400)
             verify("  CHECK message", r.json().get("detail") == "Arrival must be after departure", r.json())
             r = check("origin = destination -> 400 (CHECK)", await c.post("/api/admin/flights", headers=ADM, json={**f1, "flight_no": "GA9903", "dest_id": 1}), 400)
@@ -110,7 +100,6 @@ async def main():
             check("flight number GA12345 -> 422", await c.post("/api/admin/flights", headers=ADM, json={**f1, "flight_no": "GA12345"}), 422, False)
             verify("  no failed attempt left a row", (await q("SELECT COUNT(*) FROM flights WHERE flight_no = 'GA9903'"))[0][0] == 0)
 
-            # ---------- 卖出 2 座以后改总座位 ----------
             check("customer books 2 seats on GA9901", await c.post("/api/bookings", headers=CUS, json={
                 "flights": [{"flight_id": id1}], "travelers": [traveler("ZZ One", PREFIX + "01"), traveler("ZZ Two", PREFIX + "02")]}), 201, False)
             row = (await c.get("/api/admin/flights?flight_no=GA9901", headers=ADM)).json()["items"][0]
@@ -125,10 +114,9 @@ async def main():
             check("save unchanged values (own row excluded) -> 200", await c.put(f"/api/admin/flights/{id1}", headers=ADM, json={**f1, "total_seats": 12, "price": 1600000}), 200, False)
             check("update missing flight -> 404", await c.put("/api/admin/flights/999999", headers=ADM, json=f1), 404)
 
-            # ---------- 停用 / 启用 ----------
             search = f"/api/flights/search?origin_id=1&dest_id=2&date={d1:%Y-%m-%d}&passengers=1"
             check("deactivate GA9901 -> 204", await c.patch(f"/api/admin/flights/{id1}/status", headers=ADM, json={"is_active": False}), 204)
-            verify("  saved", (await q("SELECT is_active FROM flights WHERE flight_id = :f", f=id1))[0][0] == 0)
+            verify("  saved", (await q("SELECT is_active FROM flights WHERE flight_id = %(f)s", f=id1))[0][0] == 0)
             verify("  hidden from public search", all(f["flight_id"] != id1 for f in (await c.get(search)).json()))
             check("booking a deactivated flight -> 409", await c.post("/api/bookings", headers=CUS, json={
                 "flights": [{"flight_id": id1}], "travelers": [traveler("ZZ Three", PREFIX + "03")]}), 409)
@@ -137,7 +125,6 @@ async def main():
             check("status of missing flight -> 404", await c.patch("/api/admin/flights/999999/status", headers=ADM, json={"is_active": False}), 404)
             check("status with a bad body -> 422", await c.patch(f"/api/admin/flights/{id1}/status", headers=ADM, json={"is_active": "maybe"}), 422, False)
 
-            # ---------- 删除 ----------
             r = check("delete GA9901 (booked) -> 409", await c.delete(f"/api/admin/flights/{id1}", headers=ADM), 409)
             verify("  message", r.json().get("detail") == "Cannot delete flight GA9901: it is used by 1 booking; deactivate it instead", r.json())
             check("delete seed flight 20 -> 409", await c.delete("/api/admin/flights/20", headers=ADM), 409)
@@ -145,7 +132,7 @@ async def main():
             check("delete it again -> 404", await c.delete(f"/api/admin/flights/{id2}", headers=ADM), 404)
     finally:
         await delete_bookings(await bookings_of_test_travelers(PREFIX))
-        await x("DELETE FROM travelers WHERE passport_no LIKE :p", p=PREFIX + "%")
+        await x("DELETE FROM travelers WHERE passport_no LIKE %(p)s", p=PREFIX + "%")
         await x("DELETE FROM flights WHERE flight_no IN ('GA9901', 'GA9902', 'GA9903')")
         after = await snapshot()
         print("snapshot after: ", after)

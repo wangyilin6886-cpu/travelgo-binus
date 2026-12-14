@@ -1,11 +1,3 @@
-# =====================================================================
-# tests/test_admin_reports.py —— 后台：Dashboard 和 6 个报表
-#
-# 运行：.venv\Scripts\python -m tests.test_admin_reports
-# 只读，不改数据库。
-# 每个报表都和 database/report_queries.sql 里对应的原 SQL 对比（在这里直接执行原 SQL，
-# @变量换成具体的值），接口返回的每一行必须和原 SQL 的结果一样。
-# =====================================================================
 
 import asyncio
 from datetime import date
@@ -14,7 +6,6 @@ from tests.helpers import ADMIN, ANDI, check, client, finish, login, q, verify
 
 
 def money(value) -> float:
-    """数据库的 Decimal → 接口 JSON 里的数字，方便比较。"""
     return round(float(value), 2)
 
 
@@ -23,13 +14,11 @@ async def main():
         ADM = await login(c, *ADMIN)
         CUS = await login(c, *ANDI)
 
-        # ---------- 权限 ----------
         for url in ("/api/admin/dashboard", "/api/admin/reports/monthly-revenue?from=2026-01&to=2026-12",
                     "/api/admin/reports/top-customers"):
             check(f"customer {url} -> 403", await c.get(url, headers=CUS), 403, False)
         check("no token dashboard -> 401", await c.get("/api/admin/dashboard"), 401, False)
 
-        # ---------- Q12 按产品类型的月收入 ----------
         r = check("monthly revenue 2026-01..2026-12", await c.get("/api/admin/reports/monthly-revenue?from=2026-01&to=2026-12", headers=ADM), 200, False)
         api = r.json()
         raw = await q("""SELECT month, SUM(CASE WHEN item_type = 'flight' THEN revenue ELSE 0 END),
@@ -45,14 +34,12 @@ async def main():
         check("from after to -> 400", await c.get("/api/admin/reports/monthly-revenue?from=2026-12&to=2026-01", headers=ADM), 400)
         check("missing to -> 422", await c.get("/api/admin/reports/monthly-revenue?from=2026-01", headers=ADM), 422, False)
 
-        # ---------- Q13 畅销套餐 ----------
         r = check("top packages", await c.get("/api/admin/reports/top-packages", headers=ADM), 200, False)
         raw = await q("SELECT title, people_sold, revenue, avg_rating FROM v_package_stats ORDER BY people_sold DESC, revenue DESC LIMIT 5")
         verify("  same as Q13", [(i["title"], i["people_sold"], i["revenue"], i["avg_rating"]) for i in r.json()]
                == [(t, int(p), money(rv), money(a)) for t, p, rv, a in raw])
         check("limit 0 -> 422", await c.get("/api/admin/reports/top-packages?limit=0", headers=ADM), 422, False)
 
-        # ---------- Q14 热门目的地 ----------
         r = check("top destinations", await c.get("/api/admin/reports/top-destinations", headers=ADM), 200, False)
         raw = await q("""SELECT d.city, COUNT(DISTINCT x.booking_id) AS bookings FROM (
                            SELECT fb.booking_id, f.dest_id AS destination_id FROM flight_bookings fb JOIN flights f ON f.flight_id = fb.flight_id
@@ -69,7 +56,6 @@ async def main():
                [(i["city"], i["bookings"]) for i in r.json()])
         verify("  contract fields", set(r.json()[0]) == {"destination_id", "city", "country", "bookings"})
 
-        # ---------- Q15 航班满座率 ----------
         r = check("flight load factor 2026", await c.get("/api/admin/reports/flight-load?date_from=2026-01-01T00:00:00&date_to=2026-12-31T23:59:59", headers=ADM), 200, False)
         api = r.json()
         raw = await q("""SELECT flight_no, seats_sold, load_factor_pct FROM v_flight_load
@@ -80,7 +66,6 @@ async def main():
         check("missing date_to -> 422", await c.get("/api/admin/reports/flight-load?date_from=2026-01-01T00:00:00", headers=ADM), 422, False)
         check("dates reversed -> 400", await c.get("/api/admin/reports/flight-load?date_from=2026-12-31T00:00:00&date_to=2026-01-01T00:00:00", headers=ADM), 400)
 
-        # ---------- Q16 酒店月入住率 ----------
         r = check("hotel occupancy 2026-07", await c.get("/api/admin/reports/hotel-occupancy?month=2026-07", headers=ADM), 200, False)
         raw = await q("""SELECT h.name, cap.room_nights, COALESCE(sold.room_nights, 0),
                                 ROUND(COALESCE(sold.room_nights, 0) * 100 / cap.room_nights, 1)
@@ -100,7 +85,6 @@ async def main():
         verify("  February capacity = rooms x 28", next(i for i in r.json() if i["hotel_id"] == 1)["room_nights_available"] == rooms * 28)
         check("month 2026-7 -> 422", await c.get("/api/admin/reports/hotel-occupancy?month=2026-7", headers=ADM), 422, False)
 
-        # ---------- Q19 客户消费排行 ----------
         r = check("top customers", await c.get("/api/admin/reports/top-customers", headers=ADM), 200, False)
         raw = await q("""SELECT u.full_name, COUNT(*), SUM(b.total_amount), RANK() OVER (ORDER BY SUM(b.total_amount) DESC) AS rk
                            FROM users u JOIN bookings b ON b.user_id = u.user_id
@@ -109,7 +93,6 @@ async def main():
         verify("  same as Q19 (ranked)", [(i["full_name"], i["bookings"], i["spent"], i["spend_rank"]) for i in r.json()]
                == [(n, b, money(s), rk) for n, b, s, rk in raw])
 
-        # ---------- Dashboard ----------
         r = check("dashboard", await c.get("/api/admin/dashboard", headers=ADM), 200, False)
         d = r.json()
         today, month_total, customers, pending = (await q("""
@@ -138,7 +121,7 @@ async def main():
                and [i["left_count"] for i in low] == sorted(i["left_count"] for i in low), low[:3])
         flight_rows = [i for i in low if i["kind"] == "flight"]
         if flight_rows:
-            fid = (await q("SELECT flight_id FROM flights WHERE CONCAT(flight_no, ' ', DATE(depart_time)) = :i", i=flight_rows[0]["item"]))[0][0]
+            fid = (await q("SELECT flight_id FROM flights WHERE CONCAT(flight_no, ' ', DATE(depart_time)) = %(i)s", i=flight_rows[0]["item"]))[0][0]
             verify("  flight item is 'NUMBER YYYY-MM-DD', ref_id is its flight_id", flight_rows[0]["ref_id"] == fid, flight_rows[0])
     await finish()
 

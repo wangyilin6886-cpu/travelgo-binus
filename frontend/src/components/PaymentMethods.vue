@@ -1,13 +1,6 @@
-<!--
-  PaymentMethods.vue —— 选付款方式：三张可以点选的卡片（信用卡、电子钱包、银行转账）
-  用法：<PaymentMethods v-model="payment.method" />
-  结账页和订单详情的付款弹窗都用它。三个值 card / ewallet / transfer 和后端 payments.method 一一对应。
-  选中的卡片主色描边 + 浅蓝底。
--->
 <script setup>
 import { CreditCard, Iphone, Money } from '@element-plus/icons-vue'
 
-// v-model 绑定的值：选中的付款方式
 const method = defineModel({ type: String, default: 'card' })
 
 const METHODS = [
@@ -18,7 +11,6 @@ const METHODS = [
 </script>
 
 <template>
-  <!-- role / aria-checked：告诉读屏软件这是一组单选项，哪个被选中了 -->
   <div class="methods" role="radiogroup" aria-label="Payment method">
     <button
       v-for="m in METHODS"
@@ -65,7 +57,6 @@ const METHODS = [
   background: var(--tg-primary-soft);
   box-shadow: 0 0 0 3px rgba(10, 108, 255, 0.12);
 }
-/* 选中后卡片变成浅蓝底，图标的浅蓝圆底会「消失」，换成白底 */
 .method.active .icon-circle {
   background: #fff;
 }

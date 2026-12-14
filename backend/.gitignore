@@ -1,9 +1,5 @@
-# 虚拟环境：每个人自己用 requirements.txt 装，不提交
 .venv/
-# Python 运行时生成的字节码缓存
 __pycache__/
 *.pyc
-# 真实配置（含密钥），只提交 .env.example
 .env
-# 后台上传的图片，是运行时产生的数据，不是代码
 static/uploads/

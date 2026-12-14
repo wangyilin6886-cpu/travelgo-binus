@@ -1,13 +1,3 @@
-<!--
-  BookingDetail.vue（后台）—— 订单详情（地址 /admin/bookings/:id）
-  上面是订单头和客户信息，下面是明细（组件 BookingItems，和客户看到的一样）。
-  按钮只显示订单状态图允许的操作：
-    pending   → Confirm（改成 confirmed）、Cancel
-    confirmed → Mark completed（改成 completed）、Cancel
-    completed / cancelled → 没有操作
-  确认和完成调 PATCH 改状态；取消调和客户一样的 cancel 接口（存储过程），管理员不受行程开始的限制。
-  状态变化是否合法、取消后归还座位，都由数据库触发器保证。
--->
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -23,7 +13,7 @@ const router = useRouter()
 
 const booking = ref(null)
 const loading = ref(true)
-const working = ref(false)   // 正在执行操作，按钮转圈
+const working = ref(false)
 
 async function load() {
   loading.value = true
@@ -37,7 +27,6 @@ async function load() {
 }
 onMounted(load)
 
-// 执行一个操作：先确认，再调接口，成功后重新加载
 async function act(message, action) {
   try {
     await ElMessageBox.confirm(message, 'Please confirm', { type: 'warning' })
@@ -50,7 +39,6 @@ async function act(message, action) {
     ElMessage.success('Done')
     await load()
   } catch {
-    // http.js 已提示（例如状态不允许这样变）
   } finally {
     working.value = false
   }
@@ -88,7 +76,6 @@ const cancel = () =>
           </div>
         </div>
 
-        <!-- el-descriptions：「标签：内容」的信息列表，这里显示客户信息；点名字进入用户详情 -->
         <el-descriptions :column="3" border class="customer" title="Customer">
           <el-descriptions-item label="Name">
             <RouterLink :to="`/admin/users/${booking.customer.user_id}`">{{ booking.customer.full_name }}</RouterLink>

@@ -1,8 +1,3 @@
-<!--
-  Reviews.vue —— 评价管理（地址 /admin/reviews）
-  按套餐和星级筛选；表格列出套餐、客户、星级、评论、日期，分页；
-  不当的评价可以删除（先确认）。
--->
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -15,7 +10,7 @@ const total = ref(0)
 const page = ref(1)
 const size = 20
 const loading = ref(false)
-const packages = ref([])   // 套餐筛选的下拉选项
+const packages = ref([])
 const filters = reactive({ package_id: null, rating: null })
 
 async function load() {
@@ -51,7 +46,6 @@ async function remove(row) {
     ElMessage.success('Review deleted')
     load()
   } catch {
-    // http.js 已提示
   }
 }
 </script>
@@ -60,7 +54,6 @@ async function remove(row) {
   <el-card shadow="never">
     <div class="toolbar">
       <div class="filters">
-        <!-- 选择框一变就重新搜索 -->
         <el-select v-model="filters.package_id" placeholder="Any package" clearable filterable style="width: 260px" @change="search">
           <el-option v-for="p in packages" :key="p.package_id" :label="p.title" :value="p.package_id" />
         </el-select>
