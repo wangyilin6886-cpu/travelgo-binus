@@ -13,3 +13,6 @@ __pycache__/
 .env.*
 !.env.example
 *.log
+
+node_modules/
+.env
